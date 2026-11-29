@@ -21,6 +21,7 @@ HARTREE_TO_EV = 27.211386245988
 HARTREE_TO_KCAL_MOL = 627.5094740637137
 HARTREE_BOHR_TO_EV_ANGSTROM = 51.42206747632595  # gradient: Eh/bohr -> eV/Angstrom
 AU_DIPOLE_TO_DEBYE = 2.541746230034
+AU_QUADRUPOLE_TO_DEBYE_ANGSTROM = 1.345038  # e*bohr^2 -> Debye*Angstrom
 
 # Empirical shift of the xtb --vipea protocol (0.178069 Eh), subtracted
 # from both delta-SCC IP and EA.  Value as printed by xtb for water.
@@ -55,20 +56,79 @@ SOLVENTS = (
     "aniline",
 )
 
+# GBSA parameter coverage is a subset of ALPB's (verified against
+# tblite 0.8.0: ethanol, octanol, nitromethane, ethylacetate, dioxane
+# and aniline raise "No ALPB/GBSA parameters found" under GBSA). The
+# GUI offers this shorter list when GBSA is selected; the combo stays
+# editable, so other names can still be typed and fail loudly.
+GBSA_SOLVENTS = tuple(
+    name for name in SOLVENTS
+    if name not in {
+        "ethanol", "octanol", "nitromethane",
+        "ethylacetate", "dioxane", "aniline",
+    }
+)
+
+# Standard atomic weights, for the centre-of-mass recentring below.
+_ATOMIC_MASSES = {
+    1: 1.008, 2: 4.003, 3: 6.94, 4: 9.012, 5: 10.81, 6: 12.011,
+    7: 14.007, 8: 15.999, 9: 18.998, 10: 20.180, 11: 22.990,
+    12: 24.305, 13: 26.982, 14: 28.085, 15: 30.974, 16: 32.06,
+    17: 35.45, 18: 39.948, 19: 39.098, 20: 40.078, 21: 44.956,
+    22: 47.867, 23: 50.942, 24: 51.996, 25: 54.938, 26: 55.845,
+    27: 58.933, 28: 58.693, 29: 63.546, 30: 65.38, 31: 69.723,
+    32: 72.630, 33: 74.922, 34: 78.971, 35: 79.904, 36: 83.798,
+    37: 85.468, 38: 87.62, 39: 88.906, 40: 91.224, 41: 92.906,
+    42: 95.95, 43: 98.0, 44: 101.07, 45: 102.91, 46: 106.42,
+    47: 107.87, 48: 112.41, 49: 114.82, 50: 118.71, 51: 121.76,
+    52: 127.60, 53: 126.90, 54: 131.29, 55: 132.91, 56: 137.33,
+    57: 138.91, 58: 140.12, 59: 140.91, 60: 144.24, 62: 150.36,
+    63: 151.96, 64: 157.25, 65: 158.93, 66: 162.50, 67: 164.93,
+    68: 167.26, 69: 168.93, 70: 173.05, 71: 174.97, 72: 178.49,
+    73: 180.95, 74: 183.84, 75: 186.21, 76: 190.23, 77: 192.22,
+    78: 195.08, 79: 196.97, 80: 200.59, 81: 204.38, 82: 207.2,
+    83: 208.98, 84: 209.0, 85: 210.0, 86: 222.0,
+}
+
+
+def _recentre_on_com(numbers, positions):
+    """Shift positions so the centre of mass sits at the origin.
+
+    Energies, forces, charges and bond orders are translation
+    invariant, but the dipole (and quadrupole) of a charged species is
+    not: tblite reports it about the input origin, which in an editor
+    is arbitrary. Recentring makes the reported moments reproducible
+    -- the centre-of-mass frame is the usual convention for ions.
+    """
+    masses = np.array(
+        [_ATOMIC_MASSES.get(int(z), float(z)) for z in numbers], dtype=float
+    )
+    com = (np.asarray(positions, dtype=float) * masses[:, None]).sum(axis=0)
+    return np.asarray(positions, dtype=float) - com / masses.sum()
+
 
 def derive_charge_and_multiplicity(mol) -> tuple[int, int]:
     """Read total charge and spin multiplicity off an RDKit molecule.
 
-    Same logic as the xTB Optimizer plugin: the multiplicity comes from the
+    Mirrors the xTB Optimizer plugin's logic -- multiplicity from the
     explicit radical electrons, reconciled with the electron count so xTB
-    is never handed an impossible combination.
+    is never handed an impossible combination -- with one correction:
+    implicit hydrogens are included in the electron count (the Optimizer
+    counts graph atoms only, which misfires on molecules without
+    explicit Hs; through its GUI that path is unreachable because the
+    missing-H guard fires first, and the same holds here).
     """
     from rdkit import Chem
 
     charge = Chem.GetFormalCharge(mol)
     unpaired = sum(atom.GetNumRadicalElectrons() for atom in mol.GetAtoms())
 
-    n_electrons = sum(atom.GetAtomicNum() for atom in mol.GetAtoms()) - charge
+    # Implicit hydrogens carry electrons too: count them, or the parity
+    # reconciliation below misfires on molecules without explicit Hs
+    # (a methyl radical would come out as a singlet).
+    n_electrons = sum(
+        atom.GetAtomicNum() + atom.GetTotalNumHs() for atom in mol.GetAtoms()
+    ) - charge
     if (n_electrons - unpaired) % 2 != 0:
         unpaired = unpaired + 1 if unpaired == 0 else unpaired - 1
 
@@ -85,7 +145,7 @@ def _make_calculator(numbers, positions_bohr, *, method, charge, multiplicity,
     calc = Calculator(
         method,
         np.asarray(numbers, dtype=int),
-        np.asarray(positions_bohr, dtype=float),
+        _recentre_on_com(numbers, positions_bohr),
         charge=charge,
         uhf=multiplicity - 1,
     )
@@ -126,7 +186,15 @@ def _summarise(res, numbers) -> dict:
         gap = lumo - homo
 
     bond_orders_raw = np.asarray(res.get("bond-orders"), dtype=float)
-    wiberg = bond_orders_raw[:, :, 0] if bond_orders_raw.ndim == 3 else bond_orders_raw
+    # tblite's post-processing getter misassembles the open-shell array:
+    # for uhf > 0 it comes back with shape (nat, nat, 2) and its [..., 0]
+    # slice is a scrambled, non-symmetric matrix (a methyl radical run
+    # reported an H-H "bond" of 0.996 and lost a C-H bond). The first
+    # nat**2 entries of the raw buffer, read in order, are the true
+    # symmetric Wiberg matrix for closed- and open-shell runs alike
+    # (verified against the closed-shell CH3- matrix and ASE).
+    nat = len(numbers)
+    wiberg = bond_orders_raw.reshape(-1)[: nat * nat].reshape(nat, nat)
     bond_orders = [
         (i, j, float(wiberg[i, j]))
         for i in range(len(numbers))
@@ -148,6 +216,11 @@ def _summarise(res, numbers) -> dict:
         "dipole_debye": dipole_debye.tolist(),
         "dipole_magnitude_debye": float(np.linalg.norm(dipole_debye)),
         "quadrupole_au": np.asarray(res.get("quadrupole"), dtype=float).tolist(),
+        # tblite packs the quadrupole as (xx, xy, yy, xz, yz, zz)
+        "quadrupole_debye_angstrom": (
+            np.asarray(res.get("quadrupole"), dtype=float)
+            * AU_QUADRUPOLE_TO_DEBYE_ANGSTROM
+        ).tolist(),
         "orbital_energies_ev": (orb_e * HARTREE_TO_EV).tolist(),
         "orbital_occupations": orb_occ.tolist(),
         "homo_ev": homo,
@@ -218,16 +291,15 @@ def run_ip_ea(numbers, positions_angstrom, *, charge=0, multiplicity=1,
         )
         return float(calc.singlepoint().get("energy"))
 
-    e_ref = energy(charge, multiplicity)
-    e_cation = energy(charge + 1, multiplicity + 1)
-    e_anion = energy(charge - 1, multiplicity + 1)
-
     result = run_singlepoint(
         numbers, positions_angstrom, method="IPEA1-xTB", charge=charge,
         multiplicity=multiplicity, solvation=solvation, accuracy=accuracy,
         electronic_temperature=electronic_temperature,
         max_iterations=max_iterations,
     )
+    e_ref = result["energy_hartree"]
+    e_cation = energy(charge + 1, multiplicity + 1)
+    e_anion = energy(charge - 1, multiplicity + 1)
     result.update({
         "mode": "ip_ea",
         "cation_energy_hartree": e_cation,

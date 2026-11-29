@@ -213,36 +213,58 @@ class TbliteCalculatorDialog(QDialog):
     # Widget state helpers
     # ------------------------------------------------------------------
 
+    def _ip_ea_mode(self) -> bool:
+        return self.combo_mode.currentIndex() == 1
+
     def _on_mode_changed(self):
-        ip_ea = self.combo_mode.currentIndex() == 1
-        self.combo_method.setEnabled(not ip_ea and self._worker is None)
+        ip_ea = self._ip_ea_mode()
+        idle = self._worker is None
+        self.combo_method.setEnabled(not ip_ea and idle)
+        # run_ip_ea has no electric-field / spin-polarisation settings
+        # (the xtb --vipea protocol defines neither); disable the
+        # controls in IP/EA mode instead of silently ignoring them.
+        self.chk_efield.setEnabled(not ip_ea and idle)
+        self.chk_spinpol.setEnabled(not ip_ea and idle)
+        self._on_efield_toggled(self.chk_efield.isChecked())
+        self.spin_spinpol.setEnabled(
+            self.chk_spinpol.isChecked() and not ip_ea and idle
+        )
 
     def _on_auto_charge_toggled(self, checked: bool):
         self.spin_charge.setEnabled(not checked)
         self.spin_multiplicity.setEnabled(not checked)
 
     def _on_solv_changed(self):
-        self.combo_solvent.setEnabled(self.combo_solv_model.currentIndex() > 0)
+        idx = self.combo_solv_model.currentIndex()
+        self.combo_solvent.setEnabled(idx > 0)
+        if idx > 0:
+            model = self.combo_solv_model.currentText().lower()
+            solvents = core.SOLVENTS if model == "alpb" else core.GBSA_SOLVENTS
+            current = self.combo_solvent.currentText()
+            self.combo_solvent.clear()
+            self.combo_solvent.addItems(solvents)
+            # The combo is editable: keep a typed-in name as-is, fall
+            # back to water when the field is empty.
+            self.combo_solvent.setCurrentText(current if current else "water")
 
     def _on_efield_toggled(self, checked: bool):
         for spin in self.spin_efield:
-            spin.setEnabled(checked)
+            spin.setEnabled(checked and not self._ip_ea_mode())
 
     def _set_running(self, running: bool):
         self.btn_run.setEnabled(not running)
         for widget in (
             self.combo_mode, self.combo_solv_model, self.combo_solvent,
-            self.chk_auto_charge, self.spin_accuracy, self.spin_temperature,
+            self.chk_auto_charge, self.spin_charge, self.spin_multiplicity,
+            self.spin_accuracy, self.spin_temperature,
             self.spin_maxiter, self.chk_efield, self.chk_spinpol,
-            self.spin_spinpol,
+            self.spin_spinpol, *self.spin_efield,
         ):
             widget.setEnabled(not running)
         self._on_mode_changed()
         if not running:
             self._on_auto_charge_toggled(self.chk_auto_charge.isChecked())
             self._on_solv_changed()
-            self._on_efield_toggled(self.chk_efield.isChecked())
-            self.spin_spinpol.setEnabled(self.chk_spinpol.isChecked())
         self.lbl_status.setText("Running…" if running else self.lbl_status.text())
 
     # ------------------------------------------------------------------
@@ -310,6 +332,16 @@ class TbliteCalculatorDialog(QDialog):
         else:
             charge = self.spin_charge.value()
             multiplicity = self.spin_multiplicity.value()
+            n_electrons = sum(numbers) - charge
+            unpaired = multiplicity - 1
+            if unpaired > n_electrons or (n_electrons - unpaired) % 2 != 0:
+                QMessageBox.warning(
+                    self, PLUGIN_NAME,
+                    f"Charge {charge:+d} with multiplicity {multiplicity} "
+                    f"is impossible for this molecule ({n_electrons} "
+                    "electrons). Adjust the charge or the multiplicity.",
+                )
+                return
 
         solvation = None
         if self.combo_solv_model.currentIndex() > 0:
@@ -340,11 +372,11 @@ class TbliteCalculatorDialog(QDialog):
         }
 
         self._symbols = symbols
-        self._set_running(True)
         self._worker = TbliteWorker(numbers, positions, settings, parent=self)
         self._worker.result_ready.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
         self._worker.finished.connect(self._worker_stopped)
+        self._set_running(True)
         self._worker.start()
 
     def _worker_stopped(self):
@@ -398,6 +430,12 @@ class TbliteCalculatorDialog(QDialog):
             f"Max force: {result['max_force_ev_per_angstrom']:.4f} eV/Å   "
             f"RMS force: {result['rms_force_ev_per_angstrom']:.4f} eV/Å",
         ]
+        quad = result.get("quadrupole_debye_angstrom")
+        if quad:
+            lines.append(
+                f"Quadrupole (D·Å, centre-of-mass frame): xx {quad[0]:+.3f}  "
+                f"yy {quad[2]:+.3f}  zz {quad[5]:+.3f}"
+            )
         if result["homo_lumo_gap_ev"] is not None:
             lines.append(
                 f"HOMO: {result['homo_ev']:.4f} eV   "

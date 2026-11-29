@@ -59,7 +59,7 @@ class TbliteWorker(QThread):
             self.failed.emit(
                 f"Missing dependency: {exc}\n"
                 "Install tblite:\n"
-                "  mamba install -c conda-forge tblite-python ase\n"
+                "  mamba install -c conda-forge tblite-python\n"
                 "  (or: pip install tblite -- Linux / macOS only)"
             )
         except Exception as exc:  # noqa: BLE001 - report, never crash the UI
