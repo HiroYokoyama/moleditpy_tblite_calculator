@@ -7,6 +7,8 @@ Geometry optimisation with the same engine lives in the separate
 **xTB Optimizer** plugin; this plugin never moves the atoms. It covers
 the rest of what tblite exposes for a single geometry.
 
+![Tblite Calculator dialog](docs/screenshot.png)
+
 ## Features
 
 - **Methods:** GFN2-xTB, GFN1-xTB, IPEA1-xTB
