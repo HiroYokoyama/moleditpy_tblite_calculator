@@ -1,0 +1,33 @@
+# Changelog
+
+Compiled from the GitHub release notes, pull requests and git history. Dates
+are those of the GitHub releases.
+
+Bugs that produced wrong results without any visible error are marked
+**Wrong results**, with the versions they affected and what to redo. Several
+of them looked plausible on screen, so files and figures made with an affected
+version are worth checking.
+
+## 0.1.2 — 2026-11-30
+
+- **Wrong results, 0.1.0 and 0.1.1: Wiberg bond orders of open-shell systems were scrambled.** tblite's post-processing getter misassembles the spin-polarised bond-order array, and its first slice is a non-symmetric matrix: a methyl radical reported an H–H bond order of 0.996 and lost a C–H bond. The bond orders are now decoded from the raw buffer, which holds the true symmetric matrix for both closed- and open-shell runs. Re-check any open-shell bond orders reported by the earlier versions.
+- **Wrong results, 0.1.0 and 0.1.1: dipole and quadrupole moments of charged species depended on where the molecule was drawn.** tblite reports the moments in the frame it is given, so the same ion at a different position gave different numbers. The geometry is now recentred on the centre of mass before the calculation, and the reported moments use that frame. Energies, forces, charges and bond orders were not affected.
+- Charge and multiplicity derivation now counts implicit hydrogens. The electron total was previously counted from graph atoms only, so a molecule without explicit hydrogens reconciled to the wrong parity — a methyl radical was derived as a singlet. The dialog's missing-hydrogen guard had kept this path unreachable in the released versions, and explicit-hydrogen molecules were unaffected.
+- A manually entered charge/multiplicity combination with impossible parity is now rejected with a warning before the run, instead of tblite erroring for one parity and silently adjusting the spin polarisation for the other.
+- IP/EA mode now disables the electric-field and spin-polarisation controls instead of silently ignoring them; the vertical IP/EA protocol defines neither.
+- The GBSA solvent list now offers the 14 solvents the model has parameters for; 6 of the 20 previously listed raised an error under GBSA.
+- The quadrupole moment is now shown in the results summary, as the README already described.
+- All settings widgets are disabled while a calculation is running.
+
+## 0.1.1 — 2026-11-30
+
+- The plugin now declares its license and supported Python version, so the registry entry shows the license instead of NOASSERTION.
+
+## 0.1.0 — 2026-11-30
+
+- First release: single-point GFN-xTB calculations through the tblite library, for the molecule in the editor. The atoms are never moved; geometry optimisation with the same engine lives in the xTB Optimizer plugin.
+- Methods GFN2-xTB, GFN1-xTB and IPEA1-xTB, reporting the total energy, forces (maximum and RMS), Mulliken charges, per-atom energies, dipole and quadrupole moments, orbital energies with HOMO/LUMO markers and gap, and Wiberg bond orders.
+- Vertical IP and EA with IPEA1-xTB, following the xtb program's `--vipea` protocol: delta-SCC energy differences minus the empirical IPEA shift of 4.8455 eV.
+- ALPB and GBSA implicit solvation, with an editable solvent list. CPCM, COSMO and PCM are not offered: they need a ddX-enabled tblite build, which the standard wheels do not ship.
+- Charge and spin are read from the molecule (formal charge and radical electrons) or set by hand; a uniform electric field and spin polarisation are available under Advanced.
+- Calculations run on a background thread and the dialog stays responsive.
