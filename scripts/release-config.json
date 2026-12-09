@@ -1,0 +1,17 @@
+{
+  "source": "tblite_calculator/__init__.py",
+  "title": "Tblite Calculator",
+  "package": "tblite_calculator",
+  "archive": "tblite_calculator_{version}.zip",
+  "assets": [
+    "tblite_calculator_{version}.zip"
+  ],
+  "include": [
+    "README.md",
+    "LICENSE"
+  ],
+  "exclude": [
+    "*/__pycache__/*",
+    "*/.git/*"
+  ]
+}
