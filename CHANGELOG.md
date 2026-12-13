@@ -8,6 +8,10 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.1.3 — 2026-12-13
+
+- **Wrong results, 0.1.0 to 0.1.2: vertical IP / EA for open-shell systems (`multiplicity > 1`) computed excited higher-spin ion states.** Removing or adding an electron used `multiplicity + 1` unconditionally, so a doublet radical (such as methyl radical or OH) evaluated triplet cation and triplet anion states instead of closed-shell singlet ions, shifting IP and EA by several eV. Closed-shell references (`multiplicity == 1`) continue to use doublet ions (`2`), while open-shell references (`multiplicity > 1`) now use `multiplicity - 1`. Re-run vertical IP / EA calculations for any open-shell species.
+
 ## 0.1.2 — 2026-11-30
 
 - **Wrong results, 0.1.0 and 0.1.1: Wiberg bond orders of open-shell systems were scrambled.** tblite's post-processing getter misassembles the spin-polarised bond-order array, and its first slice is a non-symmetric matrix: a methyl radical reported an H–H bond order of 0.996 and lost a C–H bond. The bond orders are now decoded from the raw buffer, which holds the true symmetric matrix for both closed- and open-shell runs. Re-check any open-shell bond orders reported by the earlier versions.

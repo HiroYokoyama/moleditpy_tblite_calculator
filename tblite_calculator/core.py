@@ -298,8 +298,13 @@ def run_ip_ea(numbers, positions_angstrom, *, charge=0, multiplicity=1,
         max_iterations=max_iterations,
     )
     e_ref = result["energy_hartree"]
-    e_cation = energy(charge + 1, multiplicity + 1)
-    e_anion = energy(charge - 1, multiplicity + 1)
+    # Closed-shell singlet (mult=1) -> doublet ions (mult=2).
+    # Open-shell radical/multiplet (mult>1) -> removing/adding an electron
+    # pairs/empties a singly occupied orbital, reducing multiplicity by 1
+    # (e.g. doublet radical -> closed-shell singlet cation/anion, not triplet).
+    ion_multiplicity = 2 if multiplicity == 1 else multiplicity - 1
+    e_cation = energy(charge + 1, ion_multiplicity)
+    e_anion = energy(charge - 1, ion_multiplicity)
     result.update({
         "mode": "ip_ea",
         "cation_energy_hartree": e_cation,

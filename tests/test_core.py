@@ -185,3 +185,46 @@ def test_ion_dipole_is_translation_invariant():
     assert there["energy_hartree"] == pytest.approx(
         here["energy_hartree"], abs=1e-8
     )
+
+
+def test_ip_ea_ion_multiplicity_for_closed_and_open_shell(monkeypatch):
+    """Closed-shell (mult=1) uses doublet ions (2); open-shell (mult>1) uses mult-1."""
+    calls = []
+
+    class _FakeResult:
+        def __init__(self, e):
+            self._e = e
+
+        def get(self, key):
+            return self._e
+
+    class _FakeCalc:
+        def __init__(self, chg, mult):
+            self._chg = chg
+            self._mult = mult
+
+        def singlepoint(self):
+            calls.append((self._chg, self._mult))
+            return _FakeResult(-10.0)
+
+    monkeypatch.setattr(
+        core,
+        "run_singlepoint",
+        lambda *a, **kw: {"energy_hartree": -10.0},
+    )
+    monkeypatch.setattr(
+        core,
+        "_make_calculator",
+        lambda *a, charge, multiplicity, **kw: _FakeCalc(charge, multiplicity),
+    )
+
+    core.run_ip_ea([8, 1, 1], [[0, 0, 0], [1, 0, 0], [0, 1, 0]], charge=0, multiplicity=1)
+    assert calls == [(1, 2), (-1, 2)]
+
+    calls.clear()
+    core.run_ip_ea([6, 1, 1, 1], [[0, 0, 0], [1, 0, 0], [-0.5, 0.86, 0], [-0.5, -0.86, 0]], charge=0, multiplicity=2)
+    assert calls == [(1, 1), (-1, 1)]
+
+    calls.clear()
+    core.run_ip_ea([8, 8], [[0, 0, 0], [1.2, 0, 0]], charge=0, multiplicity=3)
+    assert calls == [(1, 2), (-1, 2)]
