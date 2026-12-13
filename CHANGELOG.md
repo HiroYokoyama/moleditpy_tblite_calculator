@@ -8,6 +8,11 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.1.6 — 2026-12-14
+
+- Metadata release: added CITATION.cff so Zenodo records list the
+  correct author. No code or behaviour changes.
+
 ## 0.1.5 — 2026-12-14
 
 - Metadata release: README now carries the Zenodo concept DOI badge, so the shipped package README does too. No code or behaviour changes.
