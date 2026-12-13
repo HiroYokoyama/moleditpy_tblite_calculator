@@ -1,5 +1,7 @@
 # Tblite Calculator
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25158940.svg)](https://doi.org/10.5281/zenodo.25158940)
+
 A MoleditPy plugin for single-point GFN-xTB calculations through the
 [tblite](https://github.com/tblite/tblite) library.
 
