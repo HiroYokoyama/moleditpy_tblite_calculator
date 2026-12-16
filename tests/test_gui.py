@@ -51,7 +51,7 @@ def test_dialog_singlepoint_end_to_end(app):
     assert dialog._worker is not None
     dialog._worker.wait(30000)
     app.processEvents()
-    assert "Energy:" in dialog.txt_summary.toPlainText()
+    assert "Energy:" in dialog.summary.plain_text()
     assert dialog.tbl_charges.rowCount() == 3
     assert dialog.tbl_orbitals.rowCount() > 0
     assert dialog.lbl_status.text() == "Done."
@@ -65,7 +65,7 @@ def test_dialog_ip_ea_mode(app):
     dialog._on_run()
     dialog._worker.wait(30000)
     app.processEvents()
-    text = dialog.txt_summary.toPlainText()
+    text = dialog.summary.plain_text()
     assert "Vertical IP:" in text and "Vertical EA:" in text
     dialog.done(0)
 

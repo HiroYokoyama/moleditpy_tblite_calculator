@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QTabWidget,
@@ -31,6 +30,7 @@ from PySide6.QtWidgets import (
 from rdkit.Chem import GetPeriodicTable
 
 from . import core
+from .summary import SummaryPanel, SummaryRow
 from .worker import TbliteWorker
 
 logger = logging.getLogger(__name__)
@@ -166,11 +166,8 @@ class TbliteCalculatorDialog(QDialog):
         root.addWidget(grp_adv)
 
         # ── Results ───────────────────────────────────────────────────
-        self.txt_summary = QPlainTextEdit()
-        self.txt_summary.setReadOnly(True)
-        self.txt_summary.setMaximumHeight(150)
-        self.txt_summary.setPlaceholderText("Results will appear here…")
-        root.addWidget(self.txt_summary)
+        self.summary = SummaryPanel()
+        root.addWidget(self.summary)
 
         self.tabs = QTabWidget()
         self.tbl_charges = self._make_table(
@@ -376,6 +373,7 @@ class TbliteCalculatorDialog(QDialog):
         self._worker.result_ready.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
         self._worker.finished.connect(self._worker_stopped)
+        self.summary.clear("Running…")
         self._set_running(True)
         self._worker.start()
 
@@ -385,68 +383,75 @@ class TbliteCalculatorDialog(QDialog):
 
     def _on_failed(self, message: str):
         self.lbl_status.setText("Calculation failed.")
-        self.txt_summary.setPlainText(f"Error:\n{message}")
+        first = message.splitlines()[0] if message else ""
+        self.summary.clear(f"Calculation failed: {first}" if first
+                           else "Calculation failed.", "bad")
         QMessageBox.critical(self, PLUGIN_NAME, message)
 
     # ------------------------------------------------------------------
     # Results
     # ------------------------------------------------------------------
 
-    def _on_result(self, result: dict):
-        lines = [
-            f"Method: {result['method']}   Charge: {result['charge']:+d}   "
-            f"Multiplicity: {result['multiplicity']}",
+    @staticmethod
+    def summary_rows(result: dict):
+        """The headline and rows shown in the summary panel."""
+        headline = SummaryRow("Energy", f"{result['energy_hartree']:.10f} Eh",
+                              f"{result['energy_ev']:.6f} eV")
+        rows = [
+            SummaryRow("Method", str(result["method"])),
+            SummaryRow("Charge / mult.",
+                       f"{result['charge']:+d} / {result['multiplicity']}"),
         ]
         if result.get("solvation"):
             model, solvent = result["solvation"]
-            lines.append(f"Solvation: {model.upper()} / {solvent}")
-        lines.append(
-            f"Energy: {result['energy_hartree']:.10f} Eh "
-            f"({result['energy_ev']:.6f} eV)"
-        )
+            rows.append(SummaryRow("Solvation", f"{model.upper()} / {solvent}"))
 
         if result["mode"] == "ip_ea":
-            lines += [
-                f"Cation energy: {result['cation_energy_hartree']:.10f} Eh",
-                f"Anion energy:  {result['anion_energy_hartree']:.10f} Eh",
-                f"Empirical IPEA shift: {result['ipea_shift_ev']:.4f} eV",
-                f"Vertical IP: {result['vertical_ip_ev']:.4f} eV",
-                f"Vertical EA: {result['vertical_ea_ev']:.4f} eV",
+            rows += [
+                SummaryRow("Vertical IP", f"{result['vertical_ip_ev']:.4f} eV"),
+                SummaryRow("Vertical EA", f"{result['vertical_ea_ev']:.4f} eV"),
+                SummaryRow("Cation energy", f"{result['cation_energy_hartree']:.10f} Eh"),
+                SummaryRow("Anion energy", f"{result['anion_energy_hartree']:.10f} Eh"),
+                SummaryRow("IPEA shift", f"{result['ipea_shift_ev']:.4f} eV", "empirical"),
             ]
-            self.txt_summary.setPlainText("\n".join(lines))
-            self._fill_charges(result)
-            self._fill_orbitals(result)
-            self._fill_bonds(result)
+            return headline, rows
+
+        dipole = result["dipole_debye"]
+        rows += [
+            SummaryRow("Dipole", f"{result['dipole_magnitude_debye']:.4f} D",
+                       f"{dipole[0]:+.4f}, {dipole[1]:+.4f}, {dipole[2]:+.4f}"),
+            SummaryRow("Max force", f"{result['max_force_ev_per_angstrom']:.4f} eV/Å"),
+            SummaryRow("RMS force", f"{result['rms_force_ev_per_angstrom']:.4f} eV/Å"),
+        ]
+        quad = result.get("quadrupole_debye_angstrom")
+        if quad:
+            rows.append(SummaryRow(
+                "Quadrupole",
+                f"xx {quad[0]:+.3f}  yy {quad[2]:+.3f}  zz {quad[5]:+.3f} D·Å",
+                "centre-of-mass frame"))
+        if result["homo_lumo_gap_ev"] is not None:
+            rows += [
+                SummaryRow("HOMO-LUMO gap", f"{result['homo_lumo_gap_ev']:.4f} eV"),
+                SummaryRow("HOMO / LUMO",
+                           f"{result['homo_ev']:.4f} / {result['lumo_ev']:.4f} eV"),
+            ]
+        return headline, rows
+
+    def format_summary(self, result: dict) -> str:
+        headline, rows = self.summary_rows(result)
+        return "\n".join([headline.text()] + [row.text() for row in rows])
+
+    def _on_result(self, result: dict):
+        self.summary.set_result(*self.summary_rows(result))
+        self._fill_charges(result)
+        self._fill_orbitals(result)
+        self._fill_bonds(result)
+        if result["mode"] == "ip_ea":
             self.lbl_status.setText(
                 f"IP = {result['vertical_ip_ev']:.3f} eV, "
                 f"EA = {result['vertical_ea_ev']:.3f} eV"
             )
             return
-
-        dipole = result["dipole_debye"]
-        lines += [
-            f"Dipole: {result['dipole_magnitude_debye']:.4f} D "
-            f"({dipole[0]:+.4f}, {dipole[1]:+.4f}, {dipole[2]:+.4f})",
-            f"Max force: {result['max_force_ev_per_angstrom']:.4f} eV/Å   "
-            f"RMS force: {result['rms_force_ev_per_angstrom']:.4f} eV/Å",
-        ]
-        quad = result.get("quadrupole_debye_angstrom")
-        if quad:
-            lines.append(
-                f"Quadrupole (D·Å, centre-of-mass frame): xx {quad[0]:+.3f}  "
-                f"yy {quad[2]:+.3f}  zz {quad[5]:+.3f}"
-            )
-        if result["homo_lumo_gap_ev"] is not None:
-            lines.append(
-                f"HOMO: {result['homo_ev']:.4f} eV   "
-                f"LUMO: {result['lumo_ev']:.4f} eV   "
-                f"Gap: {result['homo_lumo_gap_ev']:.4f} eV"
-            )
-        self.txt_summary.setPlainText("\n".join(lines))
-
-        self._fill_charges(result)
-        self._fill_orbitals(result)
-        self._fill_bonds(result)
         self.lbl_status.setText("Done.")
         self.context.show_status_message(
             f"{PLUGIN_NAME}: E = {result['energy_ev']:.4f} eV "

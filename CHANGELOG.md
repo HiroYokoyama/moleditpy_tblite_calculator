@@ -8,6 +8,14 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## Unreleased
+
+- The results are now shown as a summary panel instead of a text box: the
+  energy stands out on top, the other values are laid out in a grid with
+  labels, and a Copy button copies the summary as plain text. The panel
+  is shared with the AIMNet2 and OrbMol Calculators, so all three read the
+  same way. No change to the calculation.
+
 ## 0.1.6 — 2026-12-14
 
 - Metadata release: added CITATION.cff so Zenodo records list the
