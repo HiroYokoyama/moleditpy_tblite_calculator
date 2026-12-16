@@ -8,6 +8,22 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.2.0 — 2026-12-16
+
+- The results are now shown as a summary panel instead of a text box: the
+  energy stands out on top, the other values are laid out in a grid with
+  labels, and a Copy button copies the summary as plain text. The panel
+  is shared with the AIMNet2 and OrbMol Calculators, so all three read the
+  same way. No change to the calculation.
+- New modes: geometry optimisation, frequencies, and optimisation plus
+  frequencies, using tblite through ASE (LBFGS / BFGS / FIRE). The
+  optimisation shows a live step table and convergence graph and can be
+  cancelled; the optimised coordinates go back to the editor as one undo
+  step. Frequencies come with ZPE and IR intensities, and the new
+  Vibrations tab plays the selected mode in the 3D view and draws the
+  spectrum. ASE is only needed for these modes; single points and IP / EA
+  work as before.
+
 ## 0.1.6 — 2026-12-14
 
 - Metadata release: added CITATION.cff so Zenodo records list the
