@@ -178,6 +178,15 @@ def _summarise(res, numbers) -> dict:
 
     orb_e = np.asarray(res.get("orbital-energies"), dtype=float)  # Eh
     orb_occ = np.asarray(res.get("orbital-occupations"), dtype=float)
+    # With spin polarization tblite returns one row per spin channel,
+    # shape (2, nao); list alpha then beta and label each orbital.
+    orb_spins = None
+    if orb_e.ndim == 2:
+        if orb_e.shape[0] != 2 and orb_e.shape[-1] == 2:
+            orb_e, orb_occ = orb_e.T, orb_occ.T
+        nao = orb_e.shape[1]
+        orb_spins = ["alpha"] * nao + ["beta"] * nao
+        orb_e, orb_occ = orb_e.reshape(-1), orb_occ.reshape(-1)
     occupied = orb_occ > 0.5
     homo = lumo = gap = None
     if occupied.any() and (~occupied).any():
@@ -223,6 +232,7 @@ def _summarise(res, numbers) -> dict:
         ).tolist(),
         "orbital_energies_ev": (orb_e * HARTREE_TO_EV).tolist(),
         "orbital_occupations": orb_occ.tolist(),
+        "orbital_spins": orb_spins,
         "homo_ev": homo,
         "lumo_ev": lumo,
         "homo_lumo_gap_ev": gap,
