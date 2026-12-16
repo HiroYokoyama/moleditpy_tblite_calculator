@@ -68,3 +68,12 @@ pip install tblite
 ## License
 
 LGPL-3.0-or-later
+
+## Citation
+
+If you use tblite results, please cite the paper of the method you used
+(GFN2-xTB: Bannwarth, Ehlert and Grimme, *J. Chem. Theory Comput.* 2019,
+doi:10.1021/acs.jctc.8b01176; GFN1-xTB: Grimme, Bannwarth and Shushkov,
+*J. Chem. Theory Comput.* 2017, doi:10.1021/acs.jctc.7b00118; IPEA1-xTB:
+Ásgeirsson, Bauer and Grimme, *Chem. Sci.* 2017, doi:10.1039/C7SC00601B)
+along with this plugin: [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25158940.svg)](https://doi.org/10.5281/zenodo.25158940)
