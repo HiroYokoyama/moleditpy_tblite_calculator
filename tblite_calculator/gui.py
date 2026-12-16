@@ -600,19 +600,30 @@ class TbliteCalculatorDialog(QDialog):
     def _fill_orbitals(self, result: dict):
         energies = result["orbital_energies_ev"]
         occupations = result["orbital_occupations"]
-        homo_idx = None
-        for i, occ in enumerate(occupations):
+        # One spin label per orbital when spin polarization split them into
+        # alpha and beta channels; HOMO / LUMO are marked within each one.
+        spins = result.get("orbital_spins") or [None] * len(energies)
+        homo_idx = {}
+        for i, (occ, spin) in enumerate(zip(occupations, spins)):
             if occ > 0.5:
-                homo_idx = i
+                homo_idx[spin] = i
+        first = {}
+        for i, spin in enumerate(spins):
+            first.setdefault(spin, i)
+        suffix = {None: "", "alpha": " α", "beta": " β"}
         self.tbl_orbitals.setRowCount(len(energies))
-        for i, (energy, occ) in enumerate(zip(energies, occupations)):
+        for i, (energy, occ, spin) in enumerate(zip(energies, occupations, spins)):
             marker = ""
-            if homo_idx is not None and i == homo_idx:
+            homo = homo_idx.get(spin)
+            if homo is not None and i == homo:
                 marker = "HOMO"
-            elif homo_idx is not None and i == homo_idx + 1:
+            elif homo is not None and i == homo + 1:
                 marker = "LUMO"
+            if marker:
+                marker += suffix.get(spin, "")
+            number = f"{i - first[spin] + 1}{suffix.get(spin, '')}"
             for col, text in enumerate(
-                (str(i + 1), f"{energy:.4f}", f"{occ:.3f}", marker)
+                (number, f"{energy:.4f}", f"{occ:.3f}", marker)
             ):
                 self.tbl_orbitals.setItem(i, col, QTableWidgetItem(text))
 

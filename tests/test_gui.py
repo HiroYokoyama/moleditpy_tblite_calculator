@@ -226,3 +226,26 @@ def test_running_disables_settings(app):
         dialog._worker = None
         dialog._set_running(False)
     assert dialog.btn_run.isEnabled()
+
+
+def test_dialog_spin_polarized_radical_fills_orbitals(app):
+    """Regression: a spin-polarized open-shell run used to raise inside the
+    result slot (orbital rows came back per spin channel), leaving the
+    orbital and bond tables empty."""
+    mol = Chem.AddHs(Chem.MolFromSmiles("[CH3]"))
+    AllChem.EmbedMolecule(mol, randomSeed=7)
+    dialog = TbliteCalculatorDialog(FakeContext(mol))
+    dialog.chk_spinpol.setChecked(True)
+    dialog._on_run()
+    assert dialog._worker is not None
+    dialog._worker.wait(30000)
+    app.processEvents()
+    assert dialog.lbl_status.text() == "Done."
+    rows = dialog.tbl_orbitals.rowCount()
+    assert rows > 0 and rows % 2 == 0
+    labels = [dialog.tbl_orbitals.item(i, 0).text() for i in range(rows)]
+    markers = {dialog.tbl_orbitals.item(i, 3).text() for i in range(rows)}
+    assert labels[0] == "1 α" and labels[rows // 2] == "1 β"
+    assert {"HOMO α", "LUMO α", "HOMO β", "LUMO β"} <= markers
+    assert dialog.tbl_bonds.rowCount() == 3
+    dialog.done(0)

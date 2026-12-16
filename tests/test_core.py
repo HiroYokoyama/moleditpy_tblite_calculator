@@ -228,3 +228,35 @@ def test_ip_ea_ion_multiplicity_for_closed_and_open_shell(monkeypatch):
     calls.clear()
     core.run_ip_ea([8, 8], [[0, 0, 0], [1.2, 0, 0]], charge=0, multiplicity=3)
     assert calls == [(1, 2), (-1, 2)]
+
+
+def test_spin_polarized_orbitals_are_listed_per_spin_channel():
+    """Regression: with spin polarization tblite returns one row of orbital
+    energies and occupations per spin; the result must stay a flat list
+    the orbital table can show, labelled alpha / beta."""
+    import math
+
+    positions = [[0.0, 0.0, 0.0]] + [
+        [1.08 * math.sin(math.radians(a)), 1.08 * math.cos(math.radians(a)), 0.0]
+        for a in (90, 210, 330)
+    ]
+    result = core.run_singlepoint([6, 1, 1, 1], positions, multiplicity=2,
+                                  spin_polarization=1.0)
+    energies = result["orbital_energies_ev"]
+    occupations = result["orbital_occupations"]
+    spins = result["orbital_spins"]
+    assert all(isinstance(e, float) for e in energies)
+    assert len(energies) == len(occupations) == len(spins)
+    nao = len(spins) // 2
+    assert spins == ["alpha"] * nao + ["beta"] * nao
+    alpha = sum(o for o, s in zip(occupations, spins) if s == "alpha")
+    beta = sum(o for o, s in zip(occupations, spins) if s == "beta")
+    assert alpha == pytest.approx(4.0, abs=1e-3)
+    assert beta == pytest.approx(3.0, abs=1e-3)
+    assert result["homo_lumo_gap_ev"] > 0
+
+
+def test_closed_shell_orbitals_have_no_spin_labels():
+    result = core.run_singlepoint(NUMBERS, POSITIONS)
+    assert result["orbital_spins"] is None
+    assert len(result["orbital_energies_ev"]) == len(result["orbital_occupations"])
