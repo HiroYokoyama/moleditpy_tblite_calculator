@@ -8,7 +8,7 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
-## Unreleased
+## 0.2.0 — 2026-12-16
 
 - The results are now shown as a summary panel instead of a text box: the
   energy stands out on top, the other values are laid out in a grid with
