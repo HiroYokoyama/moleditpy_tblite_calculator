@@ -8,6 +8,14 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.2.1 — 2026-12-16
+
+- Fixed frequencies of nearly linear molecules losing a bending mode.
+- Fixed the result display stopping on spin-polarized runs; the
+  orbital table lists alpha then beta orbitals.
+- Citation section asks for the paper of the method used along with
+  this plugin's DOI.
+
 ## 0.2.0 — 2026-12-16
 
 - The results are now shown as a summary panel instead of a text box: the
