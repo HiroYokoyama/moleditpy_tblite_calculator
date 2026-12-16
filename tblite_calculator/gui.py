@@ -8,6 +8,7 @@ settings/results layout following the PySCF Calculator plugin.
 from __future__ import annotations
 
 import logging
+import math
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -30,25 +32,39 @@ from PySide6.QtWidgets import (
 from rdkit.Chem import GetPeriodicTable
 
 from . import core
+from .plots import ConvergencePlot
 from .summary import SummaryPanel, SummaryRow
+from .vibrations import VibrationPanel
 from .worker import TbliteWorker
 
 logger = logging.getLogger(__name__)
 
 PLUGIN_NAME = "Tblite Calculator"
 
+# (key, label); the first two keep their historical positions.
+MODE_LABELS = (
+    ("singlepoint", "Single point"),
+    ("ip_ea", "Vertical IP / EA (IPEA1-xTB)"),
+    ("optimization", "Geometry optimization"),
+    ("frequencies", "Frequencies (at current geometry)"),
+    ("opt_freq", "Optimization + frequencies"),
+)
+GEOMETRY_MODES = ("optimization", "frequencies", "opt_freq")
+OPTIMIZERS = ("LBFGS", "BFGS", "FIRE")  # geometry.OPTIMIZERS, without importing ASE
+
 
 class TbliteCalculatorDialog(QDialog):
-    """Settings + results dialog for tblite single-point calculations."""
+    """Settings + results dialog for tblite calculations."""
 
     def __init__(self, context, parent=None):
         super().__init__(parent)
         self.context = context
         self.setWindowTitle("Tblite Calculator")
-        self.setMinimumSize(560, 640)
-        self.resize(640, 720)
+        self.setMinimumSize(600, 720)
+        self.resize(720, 960)
         self._worker: TbliteWorker | None = None
         self._symbols: list[str] = []
+        self._run_mol = None
         self._build_ui()
 
     # ------------------------------------------------------------------
@@ -63,7 +79,8 @@ class TbliteCalculatorDialog(QDialog):
         form = QFormLayout(grp)
 
         self.combo_mode = QComboBox()
-        self.combo_mode.addItems(["Single point", "Vertical IP / EA (IPEA1-xTB)"])
+        for key, label in MODE_LABELS:
+            self.combo_mode.addItem(label, key)
         self.combo_mode.currentIndexChanged.connect(self._on_mode_changed)
         form.addRow("Mode:", self.combo_mode)
 
@@ -165,6 +182,25 @@ class TbliteCalculatorDialog(QDialog):
 
         root.addWidget(grp_adv)
 
+        grp_opt = QGroupBox("Optimization")
+        opt = QFormLayout(grp_opt)
+        self.combo_optimizer = QComboBox()
+        self.combo_optimizer.addItems(list(OPTIMIZERS))
+        opt.addRow("Optimizer:", self.combo_optimizer)
+        self.spin_fmax = QDoubleSpinBox()
+        self.spin_fmax.setRange(1e-4, 10.0)
+        self.spin_fmax.setDecimals(4)
+        self.spin_fmax.setSingleStep(0.01)
+        self.spin_fmax.setValue(0.01)
+        self.spin_fmax.setToolTip("Convergence threshold on the largest atomic force (eV/Å).")
+        opt.addRow("Force threshold (eV/Å):", self.spin_fmax)
+        self.spin_maxsteps = QSpinBox()
+        self.spin_maxsteps.setRange(1, 10000)
+        self.spin_maxsteps.setValue(500)
+        opt.addRow("Max steps:", self.spin_maxsteps)
+        self.grp_opt = grp_opt
+        root.addWidget(grp_opt)
+
         # ── Results ───────────────────────────────────────────────────
         self.summary = SummaryPanel()
         root.addWidget(self.summary)
@@ -180,7 +216,17 @@ class TbliteCalculatorDialog(QDialog):
         self.tabs.addTab(self.tbl_orbitals, "Orbitals")
         self.tbl_bonds = self._make_table(["Atom 1", "Atom 2", "Wiberg order"])
         self.tabs.addTab(self.tbl_bonds, "Bond orders")
-        root.addWidget(self.tabs)
+        self.conv_plot = ConvergencePlot()
+        self.tbl_steps = self._make_table(["Step", "Energy (eV)", "Fmax (eV/Å)"])
+        self.opt_tab = QSplitter(Qt.Orientation.Vertical)
+        self.opt_tab.addWidget(self.conv_plot)
+        self.opt_tab.addWidget(self.tbl_steps)
+        self.opt_tab.setStretchFactor(0, 3)
+        self.opt_tab.setStretchFactor(1, 1)
+        self.tabs.addTab(self.opt_tab, "Optimization")
+        self.vibrations = VibrationPanel(self.context)
+        self.tabs.addTab(self.vibrations, "Vibrations")
+        root.addWidget(self.tabs, 1)
 
         self.lbl_status = QLabel("Ready.")
         root.addWidget(self.lbl_status)
@@ -192,9 +238,17 @@ class TbliteCalculatorDialog(QDialog):
         self.btn_close = QPushButton("Close")
         self.btn_close.clicked.connect(self.accept)
         btn_row.addWidget(self.btn_run)
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.setEnabled(False)
+        self.btn_cancel.setToolTip(
+            "Stops an optimization or frequency run at its next step. "
+            "A single point cannot be interrupted.")
+        self.btn_cancel.clicked.connect(self._on_cancel)
+        btn_row.addWidget(self.btn_cancel)
         btn_row.addStretch()
         btn_row.addWidget(self.btn_close)
         root.addLayout(btn_row)
+        self._on_mode_changed()
 
     @staticmethod
     def _make_table(headers):
@@ -210,8 +264,11 @@ class TbliteCalculatorDialog(QDialog):
     # Widget state helpers
     # ------------------------------------------------------------------
 
+    def _mode(self) -> str:
+        return self.combo_mode.currentData()
+
     def _ip_ea_mode(self) -> bool:
-        return self.combo_mode.currentIndex() == 1
+        return self._mode() == "ip_ea"
 
     def _on_mode_changed(self):
         ip_ea = self._ip_ea_mode()
@@ -226,6 +283,7 @@ class TbliteCalculatorDialog(QDialog):
         self.spin_spinpol.setEnabled(
             self.chk_spinpol.isChecked() and not ip_ea and idle
         )
+        self.grp_opt.setEnabled(idle and self._mode() in ("optimization", "opt_freq"))
 
     def _on_auto_charge_toggled(self, checked: bool):
         self.spin_charge.setEnabled(not checked)
@@ -250,6 +308,7 @@ class TbliteCalculatorDialog(QDialog):
 
     def _set_running(self, running: bool):
         self.btn_run.setEnabled(not running)
+        self.btn_cancel.setEnabled(running and self._mode() in GEOMETRY_MODES)
         for widget in (
             self.combo_mode, self.combo_solv_model, self.combo_solvent,
             self.chk_auto_charge, self.spin_charge, self.spin_multiplicity,
@@ -271,6 +330,8 @@ class TbliteCalculatorDialog(QDialog):
     def _on_run(self):
         if self._worker is not None:
             return
+        # Put the editor's coordinates back before reading them.
+        self.vibrations.stop()
         mol = self.context.current_mol
         if not mol:
             QMessageBox.warning(self, PLUGIN_NAME, "No molecule loaded.")
@@ -351,7 +412,7 @@ class TbliteCalculatorDialog(QDialog):
                 return
 
         settings = {
-            "mode": "ip_ea" if self.combo_mode.currentIndex() == 1 else "singlepoint",
+            "mode": self._mode(),
             "method": self.combo_method.currentText(),
             "charge": charge,
             "multiplicity": multiplicity,
@@ -366,22 +427,53 @@ class TbliteCalculatorDialog(QDialog):
             "accuracy": self.spin_accuracy.value(),
             "electronic_temperature": self.spin_temperature.value(),
             "max_iterations": self.spin_maxiter.value(),
+            "optimizer": self.combo_optimizer.currentText(),
+            "fmax": float(self.spin_fmax.value()),
+            "max_steps": int(self.spin_maxsteps.value()),
         }
 
         self._symbols = symbols
+        self._run_mol = mol
+        for table in (self.tbl_charges, self.tbl_orbitals, self.tbl_bonds, self.tbl_steps):
+            table.setRowCount(0)
+        self.vibrations.clear()
+        self.conv_plot.reset(settings["fmax"])
         self._worker = TbliteWorker(numbers, positions, settings, parent=self)
+        self._worker.step_update.connect(self._on_step_update)
         self._worker.result_ready.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
         self._worker.finished.connect(self._worker_stopped)
         self.summary.clear("Running…")
         self._set_running(True)
+        if settings["mode"] in ("optimization", "opt_freq"):
+            self.tabs.setCurrentWidget(self.opt_tab)
         self._worker.start()
+
+    def _on_cancel(self):
+        if self._worker is not None and self._worker.isRunning():
+            self._worker.cancel()
+            self.lbl_status.setText("Cancelling…")
+            self.btn_cancel.setEnabled(False)
+
+    def _on_step_update(self, step: int, energy: float, fmax: float):
+        row = self.tbl_steps.rowCount()
+        self.tbl_steps.insertRow(row)
+        for col, text in enumerate((str(step), f"{energy:.6f}", f"{fmax:.4f}")):
+            self.tbl_steps.setItem(row, col, QTableWidgetItem(text))
+        self.tbl_steps.scrollToBottom()
+        self.conv_plot.add_point(step, energy, fmax)
+        self.lbl_status.setText(
+            f"Step {step}  |  E = {energy:.6f} eV  |  Fmax = {fmax:.4f} eV/Å")
 
     def _worker_stopped(self):
         self._worker = None
         self._set_running(False)
 
     def _on_failed(self, message: str):
+        if message == "Cancelled by user.":
+            self.lbl_status.setText("Cancelled.")
+            self.summary.clear("Cancelled.", "warn")
+            return
         self.lbl_status.setText("Calculation failed.")
         first = message.splitlines()[0] if message else ""
         self.summary.clear(f"Calculation failed: {first}" if first
@@ -435,6 +527,25 @@ class TbliteCalculatorDialog(QDialog):
                 SummaryRow("HOMO / LUMO",
                            f"{result['homo_ev']:.4f} / {result['lumo_ev']:.4f} eV"),
             ]
+        if "converged" in result:
+            rows.append(SummaryRow(
+                "Optimization",
+                f"{'converged' if result['converged'] else 'NOT converged'} "
+                f"in {result['steps']} steps",
+                str(result.get("optimizer") or ""),
+                "good" if result["converged"] else "warn"))
+        if "frequencies_cm1" in result:
+            n_imag = result["n_imaginary"]
+            rows.append(SummaryRow(
+                "Frequencies",
+                f"{len(result['frequencies_cm1'])} modes, {n_imag} imaginary",
+                f"{result.get('hessian_method')} Hessian", "warn" if n_imag else "good"))
+            rows.append(SummaryRow("ZPE", f"{result['zpe_kcal_mol']:.3f} kcal/mol"))
+            if not result.get("stationary", True):
+                rows.append(SummaryRow(
+                    "Warning", "not a stationary point",
+                    "forces > 0.05 eV/Å; optimize first for meaningful frequencies",
+                    "bad"))
         return headline, rows
 
     def format_summary(self, result: dict) -> str:
@@ -451,6 +562,23 @@ class TbliteCalculatorDialog(QDialog):
                 f"IP = {result['vertical_ip_ev']:.3f} eV, "
                 f"EA = {result['vertical_ea_ev']:.3f} eV"
             )
+            return
+        applied = True
+        if "converged" in result:
+            applied = self._apply_positions(result["positions"])
+        if "frequencies_cm1" in result:
+            self.vibrations.set_modes(
+                result["frequencies_cm1"], result.get("normal_modes") or [],
+                result.get("positions"), self._run_mol,
+                result.get("ir_intensities_km_mol"))
+            self.tabs.setCurrentWidget(self.vibrations)
+        if not applied:
+            return
+        if "converged" in result:
+            msg = (f"Optimization {'converged' if result['converged'] else 'stopped (not converged)'}"
+                   f" in {result['steps']} steps. Coordinates updated.")
+            self.lbl_status.setText(msg)
+            self.context.show_status_message(f"{PLUGIN_NAME}: {msg}", 5000)
             return
         self.lbl_status.setText("Done.")
         self.context.show_status_message(
@@ -499,6 +627,33 @@ class TbliteCalculatorDialog(QDialog):
             ):
                 self.tbl_bonds.setItem(row, col, QTableWidgetItem(text))
 
+    def _apply_positions(self, new_positions) -> bool:
+        """Write optimized coordinates back, as the xTB Optimizer does."""
+        mol = self.context.current_mol
+        # The run is asynchronous: if another molecule was loaded meanwhile,
+        # SetAtomPosition would silently overwrite the wrong structure.
+        if mol is None or mol is not self._run_mol or mol.GetNumAtoms() != len(new_positions):
+            msg = ("The molecule changed while the calculation was running, so "
+                   "the optimized coordinates were discarded.")
+            self.lbl_status.setText(msg)
+            QMessageBox.warning(self, PLUGIN_NAME, msg)
+            return False
+        try:
+            if any(len(p) != 3 or not all(math.isfinite(float(v)) for v in p)
+                   for p in new_positions):
+                raise ValueError("Optimizer returned invalid coordinates.")
+            conf = mol.GetConformer()
+            for i, (x, y, z) in enumerate(new_positions):
+                conf.SetAtomPosition(i, (float(x), float(y), float(z)))
+        except (RuntimeError, AttributeError, TypeError, ValueError) as exc:
+            logger.exception("Failed to apply optimized coordinates")
+            self.lbl_status.setText(f"Error applying coordinates: {exc}")
+            return False
+        self.context.current_mol = mol
+        self.context.refresh_3d_view()
+        self.context.push_undo_checkpoint()
+        return True
+
     # ------------------------------------------------------------------
     # Dialog lifecycle (same pattern as the xTB Optimizer)
     # ------------------------------------------------------------------
@@ -507,13 +662,16 @@ class TbliteCalculatorDialog(QDialog):
         """Refuse to close mid-calculation; deregister on the way out.
 
         A tblite single point cannot be interrupted once the Fortran call
-        is running, and the runs are short, so closing waits for the worker
-        instead of cancelling it.
+        is running, so closing waits for the worker instead of killing it;
+        a longer optimization or frequency run can be stopped with Cancel.
         """
         if self._worker is not None and self._worker.isRunning():
             self.lbl_status.setText(
+                "Calculation is running; press Cancel or wait for it to finish."
+                if self.btn_cancel.isEnabled() else
                 "Calculation is running; it finishes in a few seconds."
             )
             return
+        self.vibrations.shutdown()
         self.context.register_window("main_panel", None)
         super().done(result)

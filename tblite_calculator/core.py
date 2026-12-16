@@ -4,11 +4,11 @@ This module is deliberately Qt-free (and RDKit-free) so it can be unit
 tested headlessly: everything takes plain lists / numpy arrays and returns
 plain dictionaries.
 
-The xTB Optimizer plugin covers geometry optimisation with tblite's
-gradients; this module covers the rest of what tblite exposes for a single
-geometry -- energies, forces, Mulliken charges, dipole / quadrupole,
-orbital energies, Wiberg bond orders, implicit solvation (ALPB / GBSA),
-electric fields, spin polarisation, and vertical IP / EA from IPEA1-xTB.
+Geometry optimisation and frequencies live in :mod:`.geometry` (they
+need ASE); this module covers what tblite exposes for a single geometry
+-- energies, forces, Mulliken charges, dipole / quadrupole, orbital
+energies, Wiberg bond orders, implicit solvation (ALPB / GBSA), electric
+fields, spin polarisation, and vertical IP / EA from IPEA1-xTB.
 """
 
 from __future__ import annotations

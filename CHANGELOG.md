@@ -15,6 +15,14 @@ version are worth checking.
   labels, and a Copy button copies the summary as plain text. The panel
   is shared with the AIMNet2 and OrbMol Calculators, so all three read the
   same way. No change to the calculation.
+- New modes: geometry optimisation, frequencies, and optimisation plus
+  frequencies, using tblite through ASE (LBFGS / BFGS / FIRE). The
+  optimisation shows a live step table and convergence graph and can be
+  cancelled; the optimised coordinates go back to the editor as one undo
+  step. Frequencies come with ZPE and IR intensities, and the new
+  Vibrations tab plays the selected mode in the 3D view and draws the
+  spectrum. ASE is only needed for these modes; single points and IP / EA
+  work as before.
 
 ## 0.1.6 — 2026-12-14
 
