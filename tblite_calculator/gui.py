@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -66,6 +68,10 @@ class TbliteCalculatorDialog(QDialog):
         self._worker: TbliteWorker | None = None
         self._symbols: list[str] = []
         self._run_mol = None
+        # The last finished run, for Save results.
+        self._result: dict | None = None
+        self._settings: dict | None = None
+        self._positions: list | None = None
         self._build_ui()
 
     # ------------------------------------------------------------------
@@ -245,6 +251,13 @@ class TbliteCalculatorDialog(QDialog):
             "A single point cannot be interrupted.")
         self.btn_cancel.clicked.connect(self._on_cancel)
         btn_row.addWidget(self.btn_cancel)
+        self.btn_save = QPushButton("Save results…")
+        self.btn_save.setToolTip(
+            "Writes a text report (.txt), the orbital energies (_orbitals.csv) "
+            "and the orbitals as a Molden file (.molden).")
+        self.btn_save.setEnabled(False)
+        self.btn_save.clicked.connect(self.save_results)
+        btn_row.addWidget(self.btn_save)
         btn_row.addStretch()
         btn_row.addWidget(self.btn_close)
         root.addLayout(btn_row)
@@ -434,6 +447,10 @@ class TbliteCalculatorDialog(QDialog):
 
         self._symbols = symbols
         self._run_mol = mol
+        self._result = None
+        self._settings = settings
+        self._positions = positions
+        self.btn_save.setEnabled(False)
         for table in (self.tbl_charges, self.tbl_bonds, self.tbl_steps):
             table.setRowCount(0)
         self.orbitals.clear()
@@ -554,6 +571,10 @@ class TbliteCalculatorDialog(QDialog):
         return "\n".join([headline.text()] + [row.text() for row in rows])
 
     def _on_result(self, result: dict):
+        self._result = result
+        if result.get("positions") is not None:
+            self._positions = result["positions"]  # optimised geometry
+        self.btn_save.setEnabled(True)
         self.summary.set_result(*self.summary_rows(result))
         self._fill_charges(result)
         self.orbitals.set_result(result)
@@ -586,6 +607,32 @@ class TbliteCalculatorDialog(QDialog):
             f"{PLUGIN_NAME}: E = {result['energy_ev']:.4f} eV "
             f"({result['method']})", 5000
         )
+
+    def save_results(self):
+        """Write the report, the orbital CSV and the Molden file of the last run."""
+        if self._result is None:
+            return
+        from . import PLUGIN_VERSION, export
+
+        method = str(self._result.get("method", "tblite")).replace("-", "")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save results", f"{method}_results.txt", "Text report (*.txt)")
+        if not path:
+            return
+        # The Molden file needs the same basis check as the orbital plots.
+        molden = self._result.get("orbitals") is not None and self.orbitals.basis_ok()
+        try:
+            written = export.write_results(
+                path, self._result, symbols=self._symbols, positions=self._positions,
+                summary_text=self.format_summary(self._result), settings=self._settings,
+                plugin_version=PLUGIN_VERSION, tblite_version=_tblite_version(),
+                molden=molden)
+        except (OSError, ValueError) as exc:
+            logger.exception("Saving results failed")
+            QMessageBox.warning(self, PLUGIN_NAME, f"Could not save the results:\n{exc}")
+            return
+        names = ", ".join(os.path.basename(p) for p in written)
+        self.lbl_status.setText(f"Saved {names}.")
 
     def _fill_charges(self, result: dict):
         charges = result["charges"]
@@ -658,3 +705,12 @@ class TbliteCalculatorDialog(QDialog):
         self.orbitals.shutdown()
         self.context.register_window("main_panel", None)
         super().done(result)
+
+
+def _tblite_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("tblite")
+    except Exception:  # noqa: BLE001 - only for the report header
+        return ""

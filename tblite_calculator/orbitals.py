@@ -291,6 +291,10 @@ class OrbitalPanel(QWidget):
         self._engine, self._perm = engine, perm
         return True
 
+    def basis_ok(self) -> bool:
+        """True once the rebuilt basis has passed the overlap check."""
+        return self._prepare_engine()
+
     def coefficients(self, channel: int, index: int) -> np.ndarray:
         """MO coefficients of one orbital, in the engine's canonical AO order."""
         coeffs = self._orbitals["coefficients"]
