@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -308,13 +309,21 @@ class TbliteCalculatorDialog(QDialog):
             "A single point cannot be interrupted.")
         self.btn_cancel.clicked.connect(self._on_cancel)
         btn_row.addWidget(self.btn_cancel)
-        self.btn_save = QPushButton("Save results…")
-        self.btn_save.setToolTip(
-            "Writes a text report (.txt), the run for Load results (.json), "
-            "the orbital energies (_orbitals.csv) and the orbitals as a "
-            "Molden file (.molden).")
+        self.btn_save = QPushButton("Save results")
+        self.btn_save.setToolTip("Save the run to reopen it, or as logs for other programs.")
+        self.save_menu = QMenu(self.btn_save)
+        self.act_save_pmetbl = self.save_menu.addAction(
+            "Results file (.pmetbl)…", lambda: self.save_results("pmetbl"))
+        self.act_save_pmetbl.setToolTip(
+            "The whole run; reopen it with Load results, File > Open or drag and drop.")
+        self.act_save_logs = self.save_menu.addAction(
+            "Logs (report, orbital CSV, Molden)…", lambda: self.save_results("logs"))
+        self.act_save_logs.setToolTip(
+            "A text report (.txt), the orbital energies (_orbitals.csv) and the "
+            "orbitals as a Molden file (.molden).")
+        self.save_menu.setToolTipsVisible(True)
+        self.btn_save.setMenu(self.save_menu)
         self.btn_save.setEnabled(False)
-        self.btn_save.clicked.connect(self.save_results)
         btn_row.addWidget(self.btn_save)
         self.btn_load = QPushButton("Load results…")
         self.btn_load.setToolTip(
@@ -863,25 +872,36 @@ class TbliteCalculatorDialog(QDialog):
         self._display(result)
         self.lbl_status.setText(f"Loaded {name}.{note}".replace("Loaded .", "Loaded."))
 
-    def save_results(self):
-        """Write the report, the JSON, the orbital CSV and the Molden file."""
+    def save_results(self, kind: str = "all"):
+        """Save the last run.
+
+        ``kind``: "pmetbl" (the run, for Load results), "logs" (report,
+        orbital CSV, Molden) or "all".
+        """
         if self._result is None:
             return
         from . import PLUGIN_VERSION, export
 
         method = str(self._result.get("method", "tblite")).replace("-", "")
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save results", f"{method}_results.txt", "Text report (*.txt)")
+        if kind == "pmetbl":
+            title, name, filt = ("Save results file", f"{method}_results{export.RESULT_EXTENSION}",
+                                 f"Tblite Calculator results (*{export.RESULT_EXTENSION})")
+            parts = ("pmetbl",)
+        else:
+            title, name, filt = "Save logs", f"{method}_results.txt", "Text report (*.txt)"
+            parts = ("logs",) if kind == "logs" else ("pmetbl", "logs")
+        path, _ = QFileDialog.getSaveFileName(self, title, name, filt)
         if not path:
             return
         # The Molden file needs the same basis check as the orbital plots.
-        molden = self._result.get("orbitals") is not None and self.orbitals.basis_ok()
+        molden = ("logs" in parts and self._result.get("orbitals") is not None
+                  and self.orbitals.basis_ok())
         try:
             written = export.write_results(
                 path, self._result, symbols=self._symbols, positions=self._positions,
                 summary_text=self.format_summary(self._result), settings=self._settings,
                 plugin_version=PLUGIN_VERSION, tblite_version=_tblite_version(),
-                molden=molden, molblock=self._final_molblock())
+                molden=molden, molblock=self._final_molblock(), parts=parts)
         except (OSError, ValueError) as exc:
             logger.exception("Saving results failed")
             QMessageBox.warning(self, PLUGIN_NAME, f"Could not save the results:\n{exc}")

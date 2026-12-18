@@ -367,3 +367,34 @@ def test_opening_a_broken_file_is_reported_not_passed_on(app, boxes, tmp_path):
     plugin.initialize(ctx)
     assert ctx.openers[".pmetbl"](str(bad)) is True
     assert boxes and "Could not open" in boxes[0]
+
+
+def test_save_menu_writes_pmetbl_or_logs(app, boxes, tmp_path, monkeypatch):
+    dialog, _ = _opt_freq(app, _water())
+    menu = dialog.btn_save.menu()
+    assert [a.text() for a in menu.actions()] == [
+        "Results file (.pmetbl)…", "Logs (report, orbital CSV, Molden)…"]
+
+    seen = []
+
+    def chooser(target):
+        def pick(parent, title, name, filt):
+            seen.append((title, name, filt))
+            return str(target), ""
+        return pick
+
+    monkeypatch.setattr(gui_mod.QFileDialog, "getSaveFileName",
+                        staticmethod(chooser(tmp_path / "a" / "run.pmetbl")))
+    (tmp_path / "a").mkdir()
+    dialog.act_save_pmetbl.trigger()
+    assert os.listdir(tmp_path / "a") == ["run.pmetbl"]
+    assert seen[-1][1].endswith(".pmetbl") and "*.pmetbl" in seen[-1][2]
+
+    monkeypatch.setattr(gui_mod.QFileDialog, "getSaveFileName",
+                        staticmethod(chooser(tmp_path / "b" / "run.txt")))
+    (tmp_path / "b").mkdir()
+    dialog.act_save_logs.trigger()
+    assert sorted(os.listdir(tmp_path / "b")) == ["run.txt", "run_orbitals.csv"]  # fake: no MO
+    assert seen[-1][1].endswith(".txt")
+    assert not boxes
+    dialog.done(0)

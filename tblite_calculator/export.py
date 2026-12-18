@@ -296,11 +296,12 @@ def molecule_from_doc(doc: dict):
 def write_results(base_path: str, result: dict, *, symbols, positions,
                   summary_text: str, settings=None, plugin_version="",
                   tblite_version="", molden: bool = True,
-                  molblock: str = "") -> list[str]:
-    """Write <base>.txt, <base>.pmetbl, <base>_orbitals.csv and <base>.molden.
+                  molblock: str = "", parts=("pmetbl", "logs")) -> list[str]:
+    """Write the run's files under ``base_path``; return the paths written.
 
-    Returns the paths written. The .pmetbl file (JSON) is what Load
-    results and MoleditPy's File > Open read.
+    ``parts`` picks what: "pmetbl" is <base>.pmetbl, the run as JSON that
+    Load results and MoleditPy's File > Open read; "logs" are <base>.txt
+    (report), <base>_orbitals.csv and <base>.molden.
 
     ``molden=False`` skips the Molden file (no orbitals, or a basis that
     failed the overlap check).
@@ -312,14 +313,17 @@ def write_results(base_path: str, result: dict, *, symbols, positions,
     report = text_report(result, symbols=symbols, positions=positions,
                          summary_text=summary_text, settings=settings,
                          plugin_version=plugin_version, tblite_version=tblite_version)
-    outputs = [(root + ".txt", report),
-               (root + RESULT_EXTENSION,
-                result_json(result, symbols=symbols, positions=positions,
-                            settings=settings, plugin_version=plugin_version,
-                            tblite_version=tblite_version, molblock=molblock))]
-    if result.get("orbital_energies_ev"):
+    outputs = []
+    if "logs" in parts:
+        outputs.append((root + ".txt", report))
+    if "pmetbl" in parts:
+        outputs.append((root + RESULT_EXTENSION,
+                        result_json(result, symbols=symbols, positions=positions,
+                                    settings=settings, plugin_version=plugin_version,
+                                    tblite_version=tblite_version, molblock=molblock)))
+    if "logs" in parts and result.get("orbital_energies_ev"):
         outputs.append((root + "_orbitals.csv", orbitals_csv(result)))
-    if molden and result.get("orbitals") is not None:
+    if "logs" in parts and molden and result.get("orbitals") is not None:
         outputs.append((root + ".molden", molden_text(result, symbols)))
     for path, text in outputs:
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
