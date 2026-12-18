@@ -245,7 +245,17 @@ def test_dialog_spin_polarized_radical_fills_orbitals(app):
     assert rows > 0 and rows % 2 == 0
     labels = [dialog.tbl_orbitals.item(i, 0).text() for i in range(rows)]
     markers = {dialog.tbl_orbitals.item(i, 3).text() for i in range(rows)}
-    assert labels[0] == "1 α" and labels[rows // 2] == "1 β"
+    # Highest orbital first (energy-diagram order), alpha block above beta.
+    n = rows // 2
+    assert labels[0] == f"{n} α" and labels[n - 1] == "1 α"
+    assert labels[n] == f"{n} β" and labels[-1] == "1 β"
+    energies = [float(dialog.tbl_orbitals.item(i, 1).text()) for i in range(rows)]
+    assert energies[:n] == sorted(energies[:n], reverse=True)
+    assert energies[n:] == sorted(energies[n:], reverse=True)
+    # The HOMO is selected and the plot uses the orbital on that row.
+    row = dialog.orbitals.selected_orbital()
+    assert dialog.tbl_orbitals.item(row, 3).text() == "HOMO α"
+    assert dialog.orbitals._rows[row] == (0, int(labels[row].split()[0]) - 1)
     assert {"HOMO α", "LUMO α", "HOMO β", "LUMO β"} <= markers
     assert dialog.tbl_bonds.rowCount() == 3
     dialog.done(0)

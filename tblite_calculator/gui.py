@@ -11,6 +11,8 @@ import logging
 import math
 import os
 
+import numpy as np
+
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -44,6 +46,8 @@ from .vibrations import VibrationPanel
 from .worker import TbliteWorker
 
 logger = logging.getLogger(__name__)
+
+FRAMES_PER_GIF = 20  # one cycle, as the 3D animation
 
 PLUGIN_NAME = "Tblite Calculator"
 
@@ -264,6 +268,21 @@ class TbliteCalculatorDialog(QDialog):
         self.vibrations = VibrationPanel(self.context)
         self.tabs.addTab(self.vibrations, "Vibrations")
         root.addWidget(self.tabs, 1)
+        save_row = QHBoxLayout()
+        save_row.addStretch()
+        self.btn_save_plot = QPushButton("Save plot…")
+        self.btn_save_plot.setToolTip(
+            "Save the graph on this tab as PNG or SVG, or its data as CSV.")
+        self.btn_save_plot.clicked.connect(self.save_plot)
+        save_row.addWidget(self.btn_save_plot)
+        self.btn_save_gif = QPushButton("Save GIF…")
+        self.btn_save_gif.setToolTip("Save the selected mode's animation as a GIF.")
+        self.btn_save_gif.clicked.connect(self.save_gif)
+        save_row.addWidget(self.btn_save_gif)
+        root.addLayout(save_row)
+        self.tabs.currentChanged.connect(lambda _i: self._update_media_buttons())
+        self.vibrations.table.currentCellChanged.connect(
+            lambda *_: self._update_media_buttons())
         self.body.addWidget(results)
         self.body.setStretchFactor(0, 0)
         self.body.setStretchFactor(1, 1)
@@ -291,11 +310,17 @@ class TbliteCalculatorDialog(QDialog):
         btn_row.addWidget(self.btn_cancel)
         self.btn_save = QPushButton("Save results…")
         self.btn_save.setToolTip(
-            "Writes a text report (.txt), the orbital energies (_orbitals.csv) "
-            "and the orbitals as a Molden file (.molden).")
+            "Writes a text report (.txt), the run for Load results (.json), "
+            "the orbital energies (_orbitals.csv) and the orbitals as a "
+            "Molden file (.molden).")
         self.btn_save.setEnabled(False)
         self.btn_save.clicked.connect(self.save_results)
         btn_row.addWidget(self.btn_save)
+        self.btn_load = QPushButton("Load results…")
+        self.btn_load.setToolTip(
+            "Show a run saved with Save results (its .json file) again.")
+        self.btn_load.clicked.connect(self.load_results)
+        btn_row.addWidget(self.btn_load)
         btn_row.addStretch()
         btn_row.addWidget(self.btn_close)
         root.addLayout(btn_row)
@@ -608,7 +633,8 @@ class TbliteCalculatorDialog(QDialog):
         headline, rows = self.summary_rows(result)
         return "\n".join([headline.text()] + [row.text() for row in rows])
 
-    def _on_result(self, result: dict):
+    def _display(self, result: dict):
+        """Fill the summary and every tab from a result (run or loaded)."""
         self._result = result
         if result.get("positions") is not None:
             self._positions = result["positions"]  # optimised geometry
@@ -617,7 +643,23 @@ class TbliteCalculatorDialog(QDialog):
         self._fill_charges(result)
         self.orbitals.set_result(result)
         self._fill_bonds(result)
+        fmaxes = result.get("fmaxes")
+        if fmaxes and result.get("energies_ev"):
+            self.conv_plot.reset(result.get("fmax_threshold"))
+            self.tbl_steps.setRowCount(0)
+            for step, (energy, fmax) in enumerate(zip(result["energies_ev"], fmaxes)):
+                self._on_step_update(step, energy, fmax)
+        if "frequencies_cm1" in result:
+            self.vibrations.set_modes(
+                result["frequencies_cm1"], result.get("normal_modes") or [],
+                result.get("positions"), self._run_mol,
+                result.get("ir_intensities_km_mol"))
+            self.tabs.setCurrentWidget(self.vibrations)
+        self._update_media_buttons()
+
+    def _on_result(self, result: dict):
         if result["mode"] == "ip_ea":
+            self._display(result)
             self.lbl_status.setText(
                 f"IP = {result['vertical_ip_ev']:.3f} eV, "
                 f"EA = {result['vertical_ea_ev']:.3f} eV"
@@ -626,12 +668,7 @@ class TbliteCalculatorDialog(QDialog):
         applied = True
         if "converged" in result:
             applied = self._apply_positions(result["positions"])
-        if "frequencies_cm1" in result:
-            self.vibrations.set_modes(
-                result["frequencies_cm1"], result.get("normal_modes") or [],
-                result.get("positions"), self._run_mol,
-                result.get("ir_intensities_km_mol"))
-            self.tabs.setCurrentWidget(self.vibrations)
+        self._display(result)
         if not applied:
             return
         if "converged" in result:
@@ -654,8 +691,180 @@ class TbliteCalculatorDialog(QDialog):
             self.body.setSizes([self.settings_scroll.minimumWidth(),
                                 max(1, self.body.width() - self.settings_scroll.minimumWidth())])
 
+    # ------------------------------------------------------------------
+    # Plots, GIF, loading
+    # ------------------------------------------------------------------
+
+    def _update_media_buttons(self):
+        tab = self.tabs.currentWidget()
+        if tab is self.opt_tab:
+            self.btn_save_plot.setEnabled(bool(self.conv_plot.steps))
+        elif tab is self.vibrations:
+            self.btn_save_plot.setEnabled(bool(self.vibrations.freqs))
+        else:
+            self.btn_save_plot.setEnabled(False)
+        self.btn_save_gif.setEnabled(
+            tab is self.vibrations and self.vibrations.current_mode() is not None)
+
+    def save_plot(self):
+        from . import media
+
+        tab = self.tabs.currentWidget()
+        if tab is self.opt_tab and self.conv_plot.steps:
+            widget, text, name = self.conv_plot, media.convergence_csv(self.conv_plot), "optimization"
+        elif tab is self.vibrations and self.vibrations.freqs:
+            widget = self.vibrations.spectrum
+            text = media.spectrum_csv(self.vibrations.freqs, self.vibrations.intensities)
+            name = "spectrum"
+        else:
+            return
+        path, chosen = QFileDialog.getSaveFileName(
+            self, "Save plot", f"{name}.png", media.PLOT_FILTERS)
+        if not path:
+            return
+        if not os.path.splitext(path)[1]:
+            path += {"SVG": ".svg", "CSV": ".csv"}.get((chosen or "PNG")[:3], ".png")
+        try:
+            path = media.save_plot(widget, path, text)
+        except (OSError, ImportError) as exc:
+            QMessageBox.warning(self, PLUGIN_NAME, f"Could not save the plot:\n{exc}")
+            return
+        self.lbl_status.setText(f"Saved {os.path.basename(path)}.")
+
+    def save_gif(self):
+        from . import media
+
+        panel = self.vibrations
+        idx = panel.current_mode()
+        problem = panel.animation_problem()
+        if idx is None or problem is not None:
+            QMessageBox.information(self, PLUGIN_NAME, problem or "Select a mode first.")
+            return
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            QMessageBox.warning(self, PLUGIN_NAME,
+                                "Saving a GIF needs Pillow (pip install pillow).")
+            return
+        options = media.GifOptionsDialog(self)
+        if options.exec() != QDialog.DialogCode.Accepted:
+            return
+        opts = options.options()
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save GIF", f"mode{idx + 1}.gif", "GIF image (*.gif)")
+        if not path:
+            return
+        if not path.lower().endswith(".gif"):
+            path += ".gif"
+        try:
+            frames = media.capture_mode_frames(
+                panel, FRAMES_PER_GIF, transparent=opts["transparent"])
+            media.write_gif(frames, path, fps=opts["fps"],
+                            transparent=opts["transparent"],
+                            high_quality=opts["high_quality"])
+        except Exception as exc:  # noqa: BLE001 - Qt slot; report, never crash the host
+            logger.exception("Saving the GIF failed")
+            QMessageBox.warning(self, PLUGIN_NAME, f"Could not save the GIF:\n{exc}")
+            return
+        self.lbl_status.setText(f"Saved {os.path.basename(path)}.")
+
+    def load_results(self):
+        """Show a run saved with Save results (its JSON file)."""
+        from . import export
+
+        if self._worker is not None and self._worker.isRunning():
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load results", "", f"Tblite Calculator results (*{export.RESULT_EXTENSION})")
+        if not path:
+            return
+        try:
+            doc = export.load_result_json(path)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            QMessageBox.warning(self, PLUGIN_NAME, f"Could not load the results:\n{exc}")
+            return
+        self._show_loaded(doc, os.path.basename(path))
+
+    def _final_molblock(self) -> str:
+        """The calculated molecule at the final geometry, for the .pmetbl file."""
+        from rdkit import Chem
+
+        mol = self._run_mol
+        if mol is None or self._positions is None or mol.GetNumAtoms() != len(self._positions):
+            return ""
+        try:
+            copy = Chem.Mol(mol)
+            conf = copy.GetConformer()
+            for i, (x, y, z) in enumerate(self._positions):
+                conf.SetAtomPosition(i, (float(x), float(y), float(z)))
+            return Chem.MolToMolBlock(copy)
+        except (ValueError, RuntimeError):
+            return ""
+
+    def _show_loaded(self, doc: dict, name: str = "", open_molecule: bool | None = None):
+        """Show a loaded run.
+
+        ``open_molecule``: True puts the saved molecule into the editor
+        (File > Open, drag and drop), None asks when the editor holds a
+        different molecule, False never replaces it.
+        """
+        from . import export
+
+        result = doc["result"]
+        symbols = list(doc.get("symbols") or [])
+        saved = result.get("positions") or doc.get("positions_angstrom")
+        self._symbols = symbols
+        self._settings = doc.get("settings") or None
+        self._positions = doc.get("positions_angstrom")
+        mol = getattr(self.context, "current_mol", None)
+        matches = (mol is not None and saved is not None
+                   and [a.GetSymbol() for a in mol.GetAtoms()] == symbols)
+        if not matches and open_molecule is not False:
+            if open_molecule is None:
+                open_molecule = QMessageBox.question(
+                    self, PLUGIN_NAME,
+                    "The editor holds a different molecule.\nOpen the saved "
+                    "molecule in the editor?") == QMessageBox.StandardButton.Yes
+            saved_mol = export.molecule_from_doc(doc) if open_molecule else None
+            if saved_mol is not None:
+                self.context.current_mol = saved_mol
+                mol = getattr(self.context, "current_mol", None)
+                matches = (mol is not None
+                           and [a.GetSymbol() for a in mol.GetAtoms()] == symbols)
+        # The 3D view features (mode animation) work on the editor molecule
+        # when it is the same molecule; offer to put the saved geometry in.
+        self._run_mol = None
+        note = ""
+        if matches:
+            self._run_mol = mol
+            try:
+                current = np.asarray(mol.GetConformer().GetPositions(), dtype=float)
+                moved = np.abs(current - np.asarray(saved, dtype=float)).max() > 1e-4
+            except (ValueError, RuntimeError):
+                moved = True
+            if moved:
+                answer = QMessageBox.question(
+                    self, PLUGIN_NAME,
+                    "The molecule in the editor matches the saved run but its "
+                    "geometry differs.\nPut the saved geometry into the editor? "
+                    "(Needed to animate the modes; it can be undone.)")
+                if answer == QMessageBox.StandardButton.Yes:
+                    if not self._apply_positions(saved):
+                        note = " The saved geometry could not be applied."
+                else:
+                    note = " The editor keeps its geometry, so modes are not animated."
+        else:
+            note = (" The editor holds a different molecule, so the 3D view "
+                    "features are off." if symbols else "")
+        for table in (self.tbl_charges, self.tbl_bonds, self.tbl_steps):
+            table.setRowCount(0)
+        self.conv_plot.reset()
+        self.vibrations.clear()
+        self._display(result)
+        self.lbl_status.setText(f"Loaded {name}.{note}".replace("Loaded .", "Loaded."))
+
     def save_results(self):
-        """Write the report, the orbital CSV and the Molden file of the last run."""
+        """Write the report, the JSON, the orbital CSV and the Molden file."""
         if self._result is None:
             return
         from . import PLUGIN_VERSION, export
@@ -672,7 +881,7 @@ class TbliteCalculatorDialog(QDialog):
                 path, self._result, symbols=self._symbols, positions=self._positions,
                 summary_text=self.format_summary(self._result), settings=self._settings,
                 plugin_version=PLUGIN_VERSION, tblite_version=_tblite_version(),
-                molden=molden)
+                molden=molden, molblock=self._final_molblock())
         except (OSError, ValueError) as exc:
             logger.exception("Saving results failed")
             QMessageBox.warning(self, PLUGIN_NAME, f"Could not save the results:\n{exc}")

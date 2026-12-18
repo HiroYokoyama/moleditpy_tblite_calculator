@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import logging
 
+import os
+
 from PySide6.QtWidgets import QMessageBox
 
 from .gui import TbliteCalculatorDialog
 
 PLUGIN_NAME = "Tblite Calculator"
-PLUGIN_VERSION = "0.4.1"
+PLUGIN_VERSION = "0.5.0"
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
 PLUGIN_LICENSE = "LGPL-3.0-or-later"
@@ -31,7 +33,8 @@ PLUGIN_DESCRIPTION = (
     "IPEA1-xTB energies, forces, Mulliken charges, dipole, orbital energies "
     "and Wiberg bond orders, molecular orbital plots (isosurfaces and cube "
     "files), with ALPB / GBSA solvation and vertical IP / EA, "
-    "results saved as a text report, orbital CSV and Molden file, "
+    "results saved as a text report, orbital CSV, Molden file and a "
+    ".pmetbl file that reopens the run, plots as PNG/SVG/CSV, mode GIFs, "
     "plus geometry optimisation and vibrational frequencies (IR spectrum, "
     "mode animation) when ASE is installed. On Windows, install tblite "
     "from conda-forge (mamba install -c conda-forge tblite-python) -- "
@@ -66,11 +69,50 @@ def run_plugin(context):
     dialog.show()
 
 
+def open_results_file(context, path):
+    """Open a .pmetbl file: its molecule into the editor, its run in the dialog."""
+    from . import export
+
+    mw = context.get_main_window()
+    try:
+        doc = export.load_result_json(path)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        QMessageBox.warning(mw, PLUGIN_NAME, f"Could not open {path}:\n{exc}")
+        return True  # ours, but broken: no other loader should try it
+    dialog = context.get_window("main_panel")
+    if not dialog:
+        dialog = TbliteCalculatorDialog(context, parent=mw)
+        context.register_window("main_panel", dialog)
+    elif dialog._worker is not None and dialog._worker.isRunning():
+        QMessageBox.information(mw, PLUGIN_NAME,
+                                "A calculation is running; open the file when it finishes.")
+        return True
+    dialog.show()
+    dialog.raise_()
+    dialog._show_loaded(doc, os.path.basename(path), open_molecule=True)
+    return True
+
+
+def _drop(context, path):
+    from .export import RESULT_EXTENSION
+
+    if not str(path).lower().endswith(RESULT_EXTENSION):
+        return False
+    return open_results_file(context, path)
+
+
 def initialize(context):
-    """Register the plugin in the Extensions menu."""
+    """Register the menu entry and the .pmetbl opener / drop handler."""
     global _launch_fn
+    from .export import RESULT_EXTENSION
+
     _launch_fn = lambda: run_plugin(context)  # noqa: E731
     context.add_menu_action("Extensions/Tblite Calculator...", _launch_fn)
+    if hasattr(context, "register_file_opener"):
+        context.register_file_opener(
+            RESULT_EXTENSION, lambda path: open_results_file(context, path))
+    if hasattr(context, "register_drop_handler"):
+        context.register_drop_handler(lambda path: _drop(context, path), priority=10)
 
 
 def run(mw):

@@ -119,7 +119,7 @@ class TbliteWorker(QThread):
             )
             if result is not None:
                 freq.update({k: result[k] for k in (
-                    "converged", "steps", "energies_ev", "optimizer",
+                    "converged", "steps", "energies_ev", "fmaxes", "optimizer",
                     "fmax_threshold")})
             result = freq
         result["mode"] = mode
