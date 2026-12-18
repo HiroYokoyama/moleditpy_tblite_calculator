@@ -31,7 +31,7 @@ jobs:
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
 
       - name: Install dependencies
-        run: pip install pytest rdkit "PySide6-Essentials<6.12" numpy tblite ase
+        run: pip install pytest rdkit "PySide6-Essentials<6.12" numpy tblite ase pyvista
 
       - name: Run tests
         env:
