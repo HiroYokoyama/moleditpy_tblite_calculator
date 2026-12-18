@@ -8,6 +8,13 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.5.1 — 2026-12-18
+
+- Save results is now a menu with two items: **Results file (.pmetbl)…**
+  saves the run to reopen later, and **Logs (report, orbital CSV,
+  Molden)…** saves the files for reading or for other programs. Before,
+  one button wrote all four files together.
+
 ## 0.5.0 — 2026-12-18
 
 - New: Save results also writes `<name>.pmetbl`, the whole run as JSON:

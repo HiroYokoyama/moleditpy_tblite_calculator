@@ -34,10 +34,11 @@ geometry optimisation and vibrational frequencies.
   and grid adjustable), or save it as a Gaussian cube file. The basis is
   rebuilt from tblite's parameters and checked against tblite's own
   overlap matrix before anything is drawn
-- **Save results:** a text report, the whole run as a `.pmetbl` file,
-  the orbital energies as CSV, and a Molden file of the orbitals (opens
-  in Molden Analyzer, Jmol, Avogadro, Multiwfn or PySCF); tblite itself
-  writes no files
+- **Save results** (a menu): **Results file (.pmetbl)…** saves the whole
+  run to reopen later; **Logs (report, orbital CSV, Molden)…** saves a
+  text report, the orbital energies as CSV, and a Molden file of the
+  orbitals (opens in Molden Analyzer, Jmol, Avogadro, Multiwfn or
+  PySCF). tblite itself writes no files
 - **Load results:** open a `.pmetbl` file with **Load results…**,
   MoleditPy's **File > Open**, or by dragging it onto the window. The
   molecule goes back into the editor and every tab is filled again:
@@ -58,14 +59,15 @@ geometry optimisation and vibrational frequencies.
 
 ## The `.pmetbl` file
 
-**Save results…** writes up to four files under the name you choose:
+The **Save results** menu writes either the results file or the logs,
+under the name you choose:
 
-| File | Contents |
-|---|---|
-| `<name>.pmetbl` | The whole run, for **Load results…** / **File > Open** / drag and drop |
-| `<name>.txt` | Text report: settings, summary, atoms, orbitals, bond orders, optimisation steps, frequencies, geometry |
-| `<name>_orbitals.csv` | Orbital energies (eV, Eh) and occupations |
-| `<name>.molden` | Basis and MO coefficients for other programs (only when the basis passes its check) |
+| Menu item | File | Contents |
+|---|---|---|
+| Results file (.pmetbl)… | `<name>.pmetbl` | The whole run, for **Load results…** / **File > Open** / drag and drop |
+| Logs… | `<name>.txt` | Text report: settings, summary, atoms, orbitals, bond orders, optimisation steps, frequencies, geometry |
+| Logs… | `<name>_orbitals.csv` | Orbital energies (eV, Eh) and occupations |
+| Logs… | `<name>.molden` | Basis and MO coefficients for other programs (only when the basis passes its check) |
 
 A `.pmetbl` file is plain JSON (UTF-8), so it can also be read with any
 JSON library. It holds:
