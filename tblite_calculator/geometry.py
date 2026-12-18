@@ -111,14 +111,16 @@ def run_optimization(numbers, positions, settings: dict, *, fmax=0.05, max_steps
     settings = _settings(settings)
     atoms = _atoms(numbers, positions, calculator or TbliteASE(**settings))
     trajectory: list[float] = []
+    fmaxes: list[float] = []
 
     def observer():
         if should_stop is not None and should_stop():
             raise CalculationCancelled("Optimization cancelled by user.")
         e = float(atoms.get_potential_energy())
         trajectory.append(e)
+        fmaxes.append(_fmax(atoms.get_forces()))
         if on_step is not None:
-            on_step(len(trajectory) - 1, e, _fmax(atoms.get_forces()))
+            on_step(len(trajectory) - 1, e, fmaxes[-1])
 
     opt = getattr(optimize, optimizer)(atoms, logfile=None)
     opt.attach(observer, interval=1)
@@ -132,6 +134,7 @@ def run_optimization(numbers, positions, settings: dict, *, fmax=0.05, max_steps
         "converged": converged,
         "steps": max(len(trajectory) - 1, 0),
         "energies_ev": trajectory,
+        "fmaxes": fmaxes,
         "optimizer": optimizer,
         "fmax_threshold": fmax,
     })

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 import os
 
@@ -194,24 +195,128 @@ def molden_text(result: dict, symbols) -> str:
     return "\n".join(lines) + "\n"
 
 
+# --- the whole run as JSON (Load results) --------------------------------
+
+RESULT_FORMAT = "tblite_calculator_results"
+RESULT_EXTENSION = ".pmetbl"  # JSON inside; MoleditPy opens it with this plugin
+RESULT_FORMAT_VERSION = 1
+
+
+def _plain(value):
+    """numpy values to JSON types."""
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def result_json(result: dict, *, symbols, positions, settings=None,
+                plugin_version: str = "", tblite_version: str = "",
+                molblock: str = "") -> str:
+    """Everything Load results needs to show the run again.
+
+    ``molblock`` is the calculated molecule (bonds included) at the final
+    geometry, so opening the file can put it back into the editor.
+    """
+    doc = {
+        "format": RESULT_FORMAT,
+        "format_version": RESULT_FORMAT_VERSION,
+        "plugin_version": plugin_version,
+        "tblite_version": tblite_version,
+        "symbols": list(symbols),
+        "positions_angstrom": _plain(positions),
+        "settings": _plain(settings or {}),
+        "molblock": molblock,
+        "result": _plain(result),
+    }
+    return json.dumps(doc, indent=1)
+
+
+def load_result_json(path: str) -> dict:
+    """Read a file written by :func:`result_json`; arrays come back as numpy."""
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    if not isinstance(doc, dict) or doc.get("format") != RESULT_FORMAT:
+        raise ValueError("This is not a Tblite Calculator results file.")
+    if int(doc.get("format_version", 0)) > RESULT_FORMAT_VERSION:
+        raise ValueError("This results file is from a newer Tblite Calculator.")
+    result = doc["result"]
+    for key in ("energy_hartree", "energy_ev", "method", "mode"):
+        if key not in result:
+            raise ValueError(f"The results file has no {key!r}.")
+    orbitals = result.get("orbitals")
+    if orbitals:
+        orbitals["coefficients"] = np.asarray(orbitals["coefficients"], dtype=float)
+        orbitals["overlap"] = np.asarray(orbitals["overlap"], dtype=float)
+        orbitals["numbers"] = [int(z) for z in orbitals["numbers"]]
+    if result.get("bond_orders"):
+        result["bond_orders"] = [(int(i), int(j), float(o)) for i, j, o in result["bond_orders"]]
+    if result.get("solvation"):
+        result["solvation"] = tuple(result["solvation"])
+    return doc
+
+
+def molecule_from_doc(doc: dict):
+    """The saved molecule as an RDKit Mol with 3D coordinates, or None."""
+    from rdkit import Chem
+
+    block = doc.get("molblock")
+    if block:
+        mol = Chem.MolFromMolBlock(block, removeHs=False, sanitize=True)
+        if mol is not None:
+            return mol
+    symbols = doc.get("symbols") or []
+    positions = doc["result"].get("positions") or doc.get("positions_angstrom")
+    if not symbols or positions is None or len(positions) != len(symbols):
+        return None
+    from rdkit.Chem import rdDetermineBonds
+
+    rw = Chem.RWMol()
+    for sym in symbols:
+        rw.AddAtom(Chem.Atom(sym))
+    conf = Chem.Conformer(len(symbols))
+    for i, (x, y, z) in enumerate(positions):
+        conf.SetAtomPosition(i, (float(x), float(y), float(z)))
+    rw.AddConformer(conf, assignId=True)
+    mol = rw.GetMol()
+    try:
+        rdDetermineBonds.DetermineConnectivity(mol)
+    except (ValueError, RuntimeError):
+        pass  # atoms only
+    return mol
+
+
 # --- all files at once --------------------------------------------------
 
 def write_results(base_path: str, result: dict, *, symbols, positions,
                   summary_text: str, settings=None, plugin_version="",
-                  tblite_version="", molden: bool = True) -> list[str]:
-    """Write <base>.txt, <base>_orbitals.csv and <base>.molden; return the paths.
+                  tblite_version="", molden: bool = True,
+                  molblock: str = "") -> list[str]:
+    """Write <base>.txt, <base>.pmetbl, <base>_orbitals.csv and <base>.molden.
+
+    Returns the paths written. The .pmetbl file (JSON) is what Load
+    results and MoleditPy's File > Open read.
 
     ``molden=False`` skips the Molden file (no orbitals, or a basis that
     failed the overlap check).
     """
     root, ext = os.path.splitext(base_path)
-    if ext.lower() not in (".txt", ".molden", ".csv"):
+    if ext.lower() not in (".txt", ".molden", ".csv", RESULT_EXTENSION):
         root = base_path
     written = []
     report = text_report(result, symbols=symbols, positions=positions,
                          summary_text=summary_text, settings=settings,
                          plugin_version=plugin_version, tblite_version=tblite_version)
-    outputs = [(root + ".txt", report)]
+    outputs = [(root + ".txt", report),
+               (root + RESULT_EXTENSION,
+                result_json(result, symbols=symbols, positions=positions,
+                            settings=settings, plugin_version=plugin_version,
+                            tblite_version=tblite_version, molblock=molblock))]
     if result.get("orbital_energies_ev"):
         outputs.append((root + "_orbitals.csv", orbitals_csv(result)))
     if molden and result.get("orbitals") is not None:

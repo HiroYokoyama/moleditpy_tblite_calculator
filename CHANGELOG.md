@@ -8,6 +8,28 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.5.0 — 2026-12-18
+
+- New: Save results also writes `<name>.pmetbl`, the whole run as JSON:
+  the molecule (MOL block, bonds included), settings, and the full
+  result including MO coefficients, normal modes and the optimisation
+  trace. Open it with Load results…, MoleditPy's File > Open, or by
+  dragging it onto the window: the molecule goes back into the editor
+  and every tab is filled again, with orbital plots and mode animation
+  working as after a run. Nothing is recalculated.
+- New: Save plot… writes the optimisation graph or the IR spectrum as
+  PNG or SVG, or its data as CSV.
+- New: Save GIF… writes the selected vibration as an animated GIF, with
+  the options of the other MoleditPy analyzers (FPS, transparent
+  background, high quality adaptive palette).
+- New: Arrow scale setting for the displacement arrows.
+- The Orbitals tab lists the highest orbital at the top and the lowest
+  at the bottom, like an energy-level diagram (alpha block above beta
+  for spin-polarized runs), and scrolls to the HOMO. Saved files keep
+  the ascending order.
+- Optimisation results now record the maximum force of every step.
+- No change to the calculations.
+
 ## 0.4.1 — 2026-12-18
 
 - The dialog puts the settings in a left column and the results on the

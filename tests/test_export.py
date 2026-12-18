@@ -167,7 +167,15 @@ def test_report_and_csv_cover_the_run(tmp_path):
         settings={"method": "GFN2-xTB", "charge": 0, "accuracy": 1.0},
         plugin_version="9.9.9", tblite_version="0.8.0")
     assert [os.path.basename(p) for p in written] == [
-        "acrolein.txt", "acrolein_orbitals.csv", "acrolein.molden"]
+        "acrolein.txt", "acrolein.pmetbl", "acrolein_orbitals.csv", "acrolein.molden"]
+
+    # The .pmetbl file brings the orbitals back exactly.
+    doc = export.load_result_json(str(tmp_path / "acrolein.pmetbl"))
+    back = doc["result"]["orbitals"]
+    assert np.array_equal(back["coefficients"], result["orbitals"]["coefficients"])
+    assert np.array_equal(back["overlap"], result["orbitals"]["overlap"])
+    assert export.molden_text(doc["result"], _symbols(numbers)) == export.molden_text(
+        result, _symbols(numbers))
 
     report = (tmp_path / "acrolein.txt").read_text(encoding="utf-8")
     for heading in ("Settings", "Summary", "Atoms", "Orbitals",
@@ -231,7 +239,7 @@ def test_dialog_save_results_writes_all_three_files(tmp_path, monkeypatch):
                         lambda *a, **k: (str(target), ""))
     dialog.save_results()
     assert sorted(os.listdir(tmp_path)) == [
-        "water.molden", "water.txt", "water_orbitals.csv"]
+        "water.molden", "water.pmetbl", "water.txt", "water_orbitals.csv"]
     assert "Saved water.txt" in dialog.lbl_status.text()
     report = target.read_text(encoding="utf-8")
     assert "accuracy" in report and "Geometry (Angstrom)" in report
@@ -242,5 +250,5 @@ def test_dialog_save_results_writes_all_three_files(tmp_path, monkeypatch):
     for name in os.listdir(tmp_path):
         os.remove(tmp_path / name)
     dialog.save_results()
-    assert sorted(os.listdir(tmp_path)) == ["water.txt", "water_orbitals.csv"]
+    assert sorted(os.listdir(tmp_path)) == ["water.pmetbl", "water.txt", "water_orbitals.csv"]
     dialog.done(0)

@@ -223,7 +223,10 @@ class OrbitalPanel(QWidget):
     def set_result(self, result: dict):
         """Fill the table from a run's result; drop the previous orbitals."""
         self.clear()
+        # Highest orbital at the top, as in an energy-level diagram; a
+        # spin-polarized run keeps the alpha block above the beta block.
         rows = orbital_rows(result)
+        rows = [r for c in (0, 1) for r in reversed(rows) if r[4][0] == c]
         self.table.setRowCount(len(rows))
         for i, (number, energy, occ, marker, key) in enumerate(rows):
             for col, text in enumerate((number, f"{energy:.4f}", f"{occ:.3f}", marker)):
@@ -239,6 +242,8 @@ class OrbitalPanel(QWidget):
             homo = next((i for i, r in enumerate(rows) if r[3].startswith("HOMO")), None)
             if homo is not None:
                 self.table.selectRow(homo)
+                self.table.scrollToItem(self.table.item(homo, 0),
+                                        QAbstractItemView.ScrollHint.PositionAtCenter)
         self._update_buttons()
 
     def clear(self):

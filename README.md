@@ -27,20 +27,61 @@ geometry optimisation and vibrational frequencies.
   **Vibrations** tab lists the modes, draws the spectrum and plays the
   selected mode in the 3D view. Optimisation and frequencies can run
   back to back
-- **Molecular orbitals:** pick an orbital in the **Orbitals** tab and
+- **Molecular orbitals:** the **Orbitals** tab lists them from the
+  highest at the top to the lowest at the bottom, like an energy-level
+  diagram. Pick an orbital and
   draw it as an isosurface in the 3D view (isovalue, opacity, colours
   and grid adjustable), or save it as a Gaussian cube file. The basis is
   rebuilt from tblite's parameters and checked against tblite's own
   overlap matrix before anything is drawn
-- **Save results:** a text report, the orbital energies as CSV, and a
-  Molden file of the orbitals (opens in Molden Analyzer, Jmol,
-  Avogadro, Multiwfn or PySCF); tblite itself writes no files
+- **Save results:** a text report, the whole run as a `.pmetbl` file,
+  the orbital energies as CSV, and a Molden file of the orbitals (opens
+  in Molden Analyzer, Jmol, Avogadro, Multiwfn or PySCF); tblite itself
+  writes no files
+- **Load results:** open a `.pmetbl` file with **Load results…**,
+  MoleditPy's **File > Open**, or by dragging it onto the window. The
+  molecule goes back into the editor and every tab is filled again:
+  summary, charges, orbitals (still plottable), bond orders, the
+  optimisation graph and the vibrations, which can be animated again
+- **Save plot:** the optimisation graph or the IR spectrum as PNG or
+  SVG, or its data as CSV
+- **Save GIF:** the selected vibration as an animated GIF, with the
+  same options as the other MoleditPy analyzers (FPS, transparent
+  background, high quality adaptive palette). An **Arrow scale**
+  setting sets the length of the displacement arrows
 - **Summary:** the main numbers at a glance, with warnings for an
   unconverged optimisation or imaginary frequencies, and a Copy button
 - **Charge / spin:** read from the molecule (RDKit formal charge and
   radical electrons) or set by hand; uniform electric field and spin
   polarisation are available under Advanced
 - Calculations run on a background thread; the dialog stays responsive
+
+## The `.pmetbl` file
+
+**Save results…** writes up to four files under the name you choose:
+
+| File | Contents |
+|---|---|
+| `<name>.pmetbl` | The whole run, for **Load results…** / **File > Open** / drag and drop |
+| `<name>.txt` | Text report: settings, summary, atoms, orbitals, bond orders, optimisation steps, frequencies, geometry |
+| `<name>_orbitals.csv` | Orbital energies (eV, Eh) and occupations |
+| `<name>.molden` | Basis and MO coefficients for other programs (only when the basis passes its check) |
+
+A `.pmetbl` file is plain JSON (UTF-8), so it can also be read with any
+JSON library. It holds:
+
+- the molecule as a MOL block (bonds included) at the final geometry;
+- the element symbols and coordinates;
+- the settings and the plugin and tblite versions;
+- the complete result: energies, charges, dipole and quadrupole, orbital
+  energies and occupations, the MO coefficients and overlap matrix,
+  bond orders, the optimisation trace (energy and maximum force per
+  step), frequencies, normal modes and IR intensities.
+
+Opening one puts its molecule into the editor and fills the dialog, as
+if the calculation had just finished; nothing is recalculated. When
+**Load results…** is used while the editor holds another molecule, the
+plugin asks before replacing it.
 
 ## Screenshots
 
