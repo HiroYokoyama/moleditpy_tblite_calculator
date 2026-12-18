@@ -149,6 +149,10 @@ class SummaryPanel(QFrame):
                 f"  <small>{html.escape(row.detail)}</small>" if row.detail else "")
             value = QLabel(text)
             value.setTextFormat(Qt.TextFormat.RichText)
+            # Wrap the detail under the value rather than cut it off when
+            # the results column is narrow.
+            value.setWordWrap(True)
+            value.setToolTip(f"{row.value}  {row.detail}".strip())
             value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             value.setStyleSheet(self._tone_style(row.tone))
             self._grid.addWidget(name, r, 2 * c)

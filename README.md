@@ -6,7 +6,7 @@ A MoleditPy plugin for GFN-xTB calculations through the
 [tblite](https://github.com/tblite/tblite) library: single points,
 geometry optimisation and vibrational frequencies.
 
-![Tblite Calculator dialog](docs/screenshot.png)
+![HOMO of 4-nitroaniline (GFN2-xTB) in MoleditPy with the Tblite Calculator dialog](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_tblite_calculator/main/docs/images/orbitals.png)
 
 ## Features
 
@@ -27,6 +27,14 @@ geometry optimisation and vibrational frequencies.
   **Vibrations** tab lists the modes, draws the spectrum and plays the
   selected mode in the 3D view. Optimisation and frequencies can run
   back to back
+- **Molecular orbitals:** pick an orbital in the **Orbitals** tab and
+  draw it as an isosurface in the 3D view (isovalue, opacity, colours
+  and grid adjustable), or save it as a Gaussian cube file. The basis is
+  rebuilt from tblite's parameters and checked against tblite's own
+  overlap matrix before anything is drawn
+- **Save results:** a text report, the orbital energies as CSV, and a
+  Molden file of the orbitals (opens in Molden Analyzer, Jmol,
+  Avogadro, Multiwfn or PySCF); tblite itself writes no files
 - **Summary:** the main numbers at a glance, with warnings for an
   unconverged optimisation or imaginary frequencies, and a Copy button
 - **Charge / spin:** read from the molecule (RDKit formal charge and
@@ -34,20 +42,55 @@ geometry optimisation and vibrational frequencies.
   polarisation are available under Advanced
 - Calculations run on a background thread; the dialog stays responsive
 
+## Screenshots
+
+Geometry optimisation: convergence of the energy and the maximum force.
+
+![Optimization tab](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_tblite_calculator/main/docs/images/optimization.png)
+
+Frequencies: mode list and IR spectrum; the selected mode plays in the
+3D view.
+
+![Vibrations tab](https://raw.githubusercontent.com/HiroYokoyama/moleditpy_tblite_calculator/main/docs/images/vibrations.png)
+
 ## Requirements
 
 - MoleditPy >= 5.0.0, < 6.0.0
 - `tblite`
 - `ase` (optional, for optimisation and frequencies: `pip install ase`)
 
-Install tblite into MoleditPy's environment:
+Install tblite into the same Python environment as MoleditPy, then
+install the plugin from MoleditPy's Plugin Installer.
+
+### Windows
+
+PyPI has no Windows wheels for tblite, so use conda-forge (Miniconda or
+Miniforge). A dedicated environment keeps things simple:
+
+```powershell
+conda create -n moleditpy-tblite -c conda-forge python=3.12 tblite-python ase rdkit "pyvista<0.50" numpy
+conda activate moleditpy-tblite
+pip install moleditpy
+moleditpy
+```
+
+Check that tblite works (prints the energy of water, about -5.07 Eh):
+
+```powershell
+python -c "import numpy as np; from tblite.interface import Calculator; c=Calculator('GFN2-xTB', np.array([8,1,1]), np.array([[0,0,0],[1.8,0,0],[-0.45,1.75,0]])); c.set('verbosity',0); print(c.singlepoint().get('energy'))"
+```
+
+Always start MoleditPy from the **activated** environment (or with
+`conda run -n moleditpy-tblite moleditpy`, e.g. in a shortcut). Starting
+the environment's `python.exe` directly leaves tblite's DLLs off the
+search path, and MoleditPy closes at the first calculation. If
+`conda activate` does not work in PowerShell, run `conda init powershell`
+once and open a new window, or use the Anaconda Prompt.
+
+### Linux / macOS
 
 ```bash
-# Windows / any platform (recommended)
-mamba install -c conda-forge tblite-python
-
-# Linux / macOS only (PyPI ships no Windows wheels)
-pip install tblite
+pip install tblite ase    # or: conda install -c conda-forge tblite-python ase
 ```
 
 ## Notes

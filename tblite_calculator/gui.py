@@ -11,8 +11,9 @@ import logging
 import math
 import os
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -24,12 +25,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 from rdkit.Chem import GetPeriodicTable
 
@@ -63,8 +66,8 @@ class TbliteCalculatorDialog(QDialog):
         super().__init__(parent)
         self.context = context
         self.setWindowTitle("Tblite Calculator")
-        self.setMinimumSize(600, 720)
-        self.resize(720, 960)
+        self.setMinimumSize(900, 600)
+        self.resize(1200, 780)
         self._worker: TbliteWorker | None = None
         self._symbols: list[str] = []
         self._run_mol = None
@@ -79,7 +82,14 @@ class TbliteCalculatorDialog(QDialog):
     # ------------------------------------------------------------------
 
     def _build_ui(self):
-        root = QVBoxLayout(self)
+        # Settings on the left (scrolls when the screen is short), results
+        # on the right, so the summary and the plots keep their height.
+        outer = QVBoxLayout(self)
+        outer.setSpacing(8)
+        self.body = QSplitter(Qt.Orientation.Horizontal)
+        settings = QWidget()
+        root = QVBoxLayout(settings)
+        root.setContentsMargins(0, 0, 6, 0)
         root.setSpacing(8)
 
         grp = QGroupBox("Settings")
@@ -208,7 +218,28 @@ class TbliteCalculatorDialog(QDialog):
         self.grp_opt = grp_opt
         root.addWidget(grp_opt)
 
+        root.addStretch(1)
+        self.settings_scroll = QScrollArea()
+        self.settings_scroll.setWidget(settings)
+        self.settings_scroll.setWidgetResizable(True)
+        self.settings_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.settings_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.settings_scroll.setMinimumWidth(
+            settings.minimumSizeHint().width()
+            + self.settings_scroll.verticalScrollBar().sizeHint().width())
+        self.body.addWidget(self.settings_scroll)
+        # Scrolling the settings must not change the value under the mouse.
+        self._wheel_guard = _ScrollWheelGuard(self.settings_scroll)
+        for widget in settings.findChildren(QAbstractSpinBox) + settings.findChildren(QComboBox):
+            widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            widget.installEventFilter(self._wheel_guard)
+
         # ── Results ───────────────────────────────────────────────────
+        results = QWidget()
+        root = QVBoxLayout(results)
+        root.setContentsMargins(6, 0, 0, 0)
+        root.setSpacing(8)
         self.summary = SummaryPanel()
         root.addWidget(self.summary)
 
@@ -233,6 +264,13 @@ class TbliteCalculatorDialog(QDialog):
         self.vibrations = VibrationPanel(self.context)
         self.tabs.addTab(self.vibrations, "Vibrations")
         root.addWidget(self.tabs, 1)
+        self.body.addWidget(results)
+        self.body.setStretchFactor(0, 0)
+        self.body.setStretchFactor(1, 1)
+        self.body.setChildrenCollapsible(False)
+        self._sized = False
+        outer.addWidget(self.body, 1)
+        root = outer
 
         self.lbl_status = QLabel("Ready.")
         root.addWidget(self.lbl_status)
@@ -608,6 +646,14 @@ class TbliteCalculatorDialog(QDialog):
             f"({result['method']})", 5000
         )
 
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        if not self._sized:
+            # Settings at their narrowest; the results get the rest.
+            self._sized = True
+            self.body.setSizes([self.settings_scroll.minimumWidth(),
+                                max(1, self.body.width() - self.settings_scroll.minimumWidth())])
+
     def save_results(self):
         """Write the report, the orbital CSV and the Molden file of the last run."""
         if self._result is None:
@@ -714,3 +760,21 @@ def _tblite_version() -> str:
         return version("tblite")
     except Exception:  # noqa: BLE001 - only for the report header
         return ""
+
+
+class _ScrollWheelGuard(QObject):
+    """Sends the wheel to the scroll area unless the field has focus.
+
+    Without it, scrolling the settings column changes whichever spin box
+    or combo box passes under the mouse.
+    """
+
+    def __init__(self, scroll_area):
+        super().__init__(scroll_area)
+        self._scroll = scroll_area
+
+    def eventFilter(self, obj, event):  # noqa: N802 - Qt API
+        if event.type() == QEvent.Type.Wheel and not obj.hasFocus():
+            QCoreApplication.sendEvent(self._scroll.viewport(), event)
+            return True
+        return False

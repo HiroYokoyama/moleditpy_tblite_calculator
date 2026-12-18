@@ -249,3 +249,42 @@ def test_dialog_spin_polarized_radical_fills_orbitals(app):
     assert {"HOMO α", "LUMO α", "HOMO β", "LUMO β"} <= markers
     assert dialog.tbl_bonds.rowCount() == 3
     dialog.done(0)
+
+
+def _wheel(widget, steps=1):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+
+    pos = QPointF(widget.rect().center())
+    event = QWheelEvent(pos, QPointF(widget.mapToGlobal(pos.toPoint())), QPoint(0, 0),
+                        QPoint(0, 120 * steps), Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(widget, event)
+
+
+def test_scrolling_settings_does_not_change_values(app):
+    """The settings column scrolls; the wheel must not edit what it passes over."""
+    dialog = TbliteCalculatorDialog(FakeContext(None))
+    dialog.resize(1000, 400)  # short, so the settings column scrolls
+    dialog.show()
+    app.processEvents()
+    bar = dialog.settings_scroll.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(bar.maximum())
+
+    spin, combo = dialog.spin_maxiter, dialog.combo_mode
+    before = (spin.value(), combo.currentIndex())
+    dialog.btn_run.setFocus()
+    _wheel(spin)
+    _wheel(combo)
+    assert (spin.value(), combo.currentIndex()) == before
+    assert bar.value() < bar.maximum()  # the wheel scrolled the column instead
+
+    # A field that has focus still takes the wheel.
+    dialog.activateWindow()
+    spin.setFocus()
+    app.processEvents()
+    assert spin.hasFocus()
+    _wheel(spin)
+    assert spin.value() != before[0]
+    dialog.done(0)
