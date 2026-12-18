@@ -8,6 +8,24 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.3.0 — 2026-12-18
+
+- New: molecular orbital plots. In the Orbitals tab, select an orbital
+  and press Show (or double-click it) to draw its +/- isosurfaces in the
+  3D view; Save cube… writes it as a Gaussian cube file. Isovalue,
+  opacity, colours, grid points and margin are adjustable, and
+  spin-polarized runs plot alpha and beta orbitals separately. The
+  orbitals are evaluated with the same engine as the ORCA / Gaussian /
+  GAMESS / Molden Result Analyzers.
+- tblite does not report its basis set, so the plugin rebuilds the
+  GFN2 / GFN1 / IPEA1 basis from tblite 0.8.0's own parameter tables and
+  checks it against tblite's overlap matrix before drawing anything. If
+  a tblite release ever changes the basis or its conventions, plotting
+  is refused with a message instead of showing a wrong orbital. The
+  rebuilt basis matches tblite for every element from H to Rn under all
+  three methods, including the sign of every p and d function.
+- No change to energies or any other result.
+
 ## 0.2.1 — 2026-12-16
 
 - Fixed frequencies of nearly linear molecules losing a bending mode.
