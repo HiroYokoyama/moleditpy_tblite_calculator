@@ -138,8 +138,13 @@ def derive_charge_and_multiplicity(mol) -> tuple[int, int]:
 def _make_calculator(numbers, positions_bohr, *, method, charge, multiplicity,
                      solvation=None, electric_field=None,
                      spin_polarization=None, accuracy=1.0,
-                     electronic_temperature=300.0, max_iterations=250):
-    """Build a tblite Calculator with all requested interactions attached."""
+                     electronic_temperature=300.0, max_iterations=250,
+                     save_integrals=False):
+    """Build a tblite Calculator with all requested interactions attached.
+
+    ``save_integrals`` keeps the overlap matrix in the result, which the
+    orbital plots need to check their rebuilt basis against.
+    """
     from tblite.interface import Calculator
 
     calc = Calculator(
@@ -153,6 +158,8 @@ def _make_calculator(numbers, positions_bohr, *, method, charge, multiplicity,
     calc.set("accuracy", accuracy)
     calc.set("max-iter", max_iterations)
     calc.set("temperature", electronic_temperature * 3.166808578545117e-6)
+    if save_integrals:
+        calc.set("save-integrals", 1)
 
     if solvation is not None:
         model, solvent = solvation
@@ -240,6 +247,34 @@ def _summarise(res, numbers) -> dict:
     }
 
 
+def _orbital_data(res, numbers, positions_angstrom, method):
+    """What the orbital plots need, or None if tblite did not provide it.
+
+    Coefficients stay in tblite's AO order, shape (n_spin, n_ao, n_mo)
+    with one column per orbital; :mod:`.mo_basis` maps them onto the
+    rebuilt basis. Positions are the editor's (not the recentred ones),
+    so the cubes line up with the molecule in the 3D view; orbitals do
+    not depend on the origin.
+    """
+    try:
+        coeffs = np.asarray(res.get("orbital-coefficients"), dtype=float)
+        overlap = np.asarray(res.get("overlap-matrix"), dtype=float)
+    except Exception:  # noqa: BLE001 - older tblite / test stand-ins
+        return None
+    if coeffs.ndim == 2:
+        coeffs = coeffs[None]
+    nao = overlap.shape[0]
+    if coeffs.ndim != 3 or coeffs.shape[1] != nao or overlap.shape != (nao, nao):
+        return None
+    return {
+        "method": method,
+        "numbers": [int(z) for z in numbers],
+        "positions_angstrom": np.asarray(positions_angstrom, dtype=float).tolist(),
+        "coefficients": coeffs,
+        "overlap": overlap,
+    }
+
+
 def run_singlepoint(numbers, positions_angstrom, *, method="GFN2-xTB",
                     charge=0, multiplicity=1, solvation=None,
                     electric_field=None, spin_polarization=None,
@@ -259,9 +294,11 @@ def run_singlepoint(numbers, positions_angstrom, *, method="GFN2-xTB",
         multiplicity=multiplicity, solvation=solvation,
         electric_field=electric_field, spin_polarization=spin_polarization,
         accuracy=accuracy, electronic_temperature=electronic_temperature,
-        max_iterations=max_iterations,
+        max_iterations=max_iterations, save_integrals=True,
     )
-    result = _summarise(calc.singlepoint(), numbers)
+    res = calc.singlepoint()
+    result = _summarise(res, numbers)
+    result["orbitals"] = _orbital_data(res, numbers, positions_angstrom, method)
     result.update({
         "mode": "singlepoint",
         "method": method,

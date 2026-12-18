@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from rdkit.Chem import GetPeriodicTable
 
 from . import core
+from .orbitals import OrbitalPanel
 from .plots import ConvergencePlot
 from .summary import SummaryPanel, SummaryRow
 from .vibrations import VibrationPanel
@@ -210,10 +211,9 @@ class TbliteCalculatorDialog(QDialog):
             ["#", "Element", "Mulliken charge (e)", "Atom energy (eV)"]
         )
         self.tabs.addTab(self.tbl_charges, "Charges")
-        self.tbl_orbitals = self._make_table(
-            ["#", "Energy (eV)", "Occupation", ""]
-        )
-        self.tabs.addTab(self.tbl_orbitals, "Orbitals")
+        self.orbitals = OrbitalPanel(self.context)
+        self.tbl_orbitals = self.orbitals.table
+        self.tabs.addTab(self.orbitals, "Orbitals")
         self.tbl_bonds = self._make_table(["Atom 1", "Atom 2", "Wiberg order"])
         self.tabs.addTab(self.tbl_bonds, "Bond orders")
         self.conv_plot = ConvergencePlot()
@@ -434,8 +434,9 @@ class TbliteCalculatorDialog(QDialog):
 
         self._symbols = symbols
         self._run_mol = mol
-        for table in (self.tbl_charges, self.tbl_orbitals, self.tbl_bonds, self.tbl_steps):
+        for table in (self.tbl_charges, self.tbl_bonds, self.tbl_steps):
             table.setRowCount(0)
+        self.orbitals.clear()
         self.vibrations.clear()
         self.conv_plot.reset(settings["fmax"])
         self._worker = TbliteWorker(numbers, positions, settings, parent=self)
@@ -555,7 +556,7 @@ class TbliteCalculatorDialog(QDialog):
     def _on_result(self, result: dict):
         self.summary.set_result(*self.summary_rows(result))
         self._fill_charges(result)
-        self._fill_orbitals(result)
+        self.orbitals.set_result(result)
         self._fill_bonds(result)
         if result["mode"] == "ip_ea":
             self.lbl_status.setText(
@@ -596,36 +597,6 @@ class TbliteCalculatorDialog(QDialog):
                 (str(i + 1), symbol, f"{charge:+.5f}", f"{energy:.4f}")
             ):
                 self.tbl_charges.setItem(i, col, QTableWidgetItem(text))
-
-    def _fill_orbitals(self, result: dict):
-        energies = result["orbital_energies_ev"]
-        occupations = result["orbital_occupations"]
-        # One spin label per orbital when spin polarization split them into
-        # alpha and beta channels; HOMO / LUMO are marked within each one.
-        spins = result.get("orbital_spins") or [None] * len(energies)
-        homo_idx = {}
-        for i, (occ, spin) in enumerate(zip(occupations, spins)):
-            if occ > 0.5:
-                homo_idx[spin] = i
-        first = {}
-        for i, spin in enumerate(spins):
-            first.setdefault(spin, i)
-        suffix = {None: "", "alpha": " α", "beta": " β"}
-        self.tbl_orbitals.setRowCount(len(energies))
-        for i, (energy, occ, spin) in enumerate(zip(energies, occupations, spins)):
-            marker = ""
-            homo = homo_idx.get(spin)
-            if homo is not None and i == homo:
-                marker = "HOMO"
-            elif homo is not None and i == homo + 1:
-                marker = "LUMO"
-            if marker:
-                marker += suffix.get(spin, "")
-            number = f"{i - first[spin] + 1}{suffix.get(spin, '')}"
-            for col, text in enumerate(
-                (number, f"{energy:.4f}", f"{occ:.3f}", marker)
-            ):
-                self.tbl_orbitals.setItem(i, col, QTableWidgetItem(text))
 
     def _fill_bonds(self, result: dict):
         bonds = result["bond_orders"]
@@ -684,5 +655,6 @@ class TbliteCalculatorDialog(QDialog):
             )
             return
         self.vibrations.shutdown()
+        self.orbitals.shutdown()
         self.context.register_window("main_panel", None)
         super().done(result)

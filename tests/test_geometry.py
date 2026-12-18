@@ -31,7 +31,10 @@ def test_ase_calculator_units_and_settings(fake):
     assert np.allclose(atoms.get_charges(), sp["charges"])
     dip_debye = atoms.get_dipole_moment() * core.AU_DIPOLE_TO_DEBYE * core.BOHR_PER_ANGSTROM
     assert np.allclose(dip_debye, sp["dipole_debye"])
-    assert fake[0] == SETTINGS
+    # The single point keeps the overlap matrix for the orbital plots;
+    # the ASE calculator (every optimizer / Hessian step) does not.
+    assert fake[0] == {**SETTINGS, "save_integrals": True}
+    assert fake[1] == SETTINGS
     with pytest.raises(ValueError):
         geometry.TbliteASE(basis="sto-3g")
 
