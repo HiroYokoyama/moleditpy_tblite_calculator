@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QMessageBox
 from .gui import TbliteCalculatorDialog
 
 PLUGIN_NAME = "Tblite Calculator"
-PLUGIN_VERSION = "0.3.0"
+PLUGIN_VERSION = "0.4.0"
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
 PLUGIN_SUPPORTED_PYTHON_VERSION = ">=3.9, <3.15"
 PLUGIN_LICENSE = "LGPL-3.0-or-later"
@@ -31,6 +31,7 @@ PLUGIN_DESCRIPTION = (
     "IPEA1-xTB energies, forces, Mulliken charges, dipole, orbital energies "
     "and Wiberg bond orders, molecular orbital plots (isosurfaces and cube "
     "files), with ALPB / GBSA solvation and vertical IP / EA, "
+    "results saved as a text report, orbital CSV and Molden file, "
     "plus geometry optimisation and vibrational frequencies (IR spectrum, "
     "mode animation) when ASE is installed. On Windows, install tblite "
     "from conda-forge (mamba install -c conda-forge tblite-python) -- "

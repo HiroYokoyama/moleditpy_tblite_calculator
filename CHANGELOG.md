@@ -8,6 +8,24 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.4.0 — 2026-12-18
+
+- New: Save results… writes a run to disk. tblite runs inside MoleditPy
+  and wrote nothing before, so results only lived in the dialog. Three
+  files are written under the chosen name:
+  - `<name>.txt`: a text report with the settings, summary, per-atom
+    charges, energies and forces, orbitals, Wiberg bond orders,
+    optimisation steps, frequencies with IR intensities, and the final
+    geometry;
+  - `<name>_orbitals.csv`: orbital energies and occupations;
+  - `<name>.molden`: the basis and MO coefficients, which open in Molden
+    Analyzer, Jmol, Avogadro, Multiwfn or PySCF. It is written only
+    after the basis passes the same check as the orbital plots, and each
+    shell is written normalised, so readers that renormalise contracted
+    functions and readers that do not both get the same orbitals.
+    PySCF's Molden reader is used in the tests to confirm this.
+- No change to the calculations.
+
 ## 0.3.0 — 2026-12-18
 
 - New: molecular orbital plots. In the Orbitals tab, select an orbital
