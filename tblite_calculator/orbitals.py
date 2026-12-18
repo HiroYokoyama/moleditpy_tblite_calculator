@@ -20,6 +20,7 @@ import numpy as np
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QColorDialog,
     QDoubleSpinBox,
     QFileDialog,
@@ -37,6 +38,23 @@ from PySide6.QtWidgets import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: Program name the vendored engine stamps into cube files.
+CUBE_PROGRAM_NAME = "Tblite Calculator"
+
+
+def _mo_engine():
+    """The vendored engine, branded for this plugin.
+
+    Imported on first use rather than at module load: the engine reads
+    PLUGIN_VERSION from the package, which is only defined once
+    ``__init__`` has finished importing the dialog.
+    """
+    from . import mo_engine
+
+    mo_engine.ANALYZER_NAME = CUBE_PROGRAM_NAME
+    return mo_engine
+
 
 #: Name prefix of the isosurface actors in the 3D view.
 ACTOR_PREFIX = "tblite_mo"
@@ -91,9 +109,19 @@ class OrbitalPanel(QWidget):
         self._worker = None
         self._pending = None  # (key, action, save_path)
         self._last_cube: str | None = None
+        self._vis = None  # CubeVisualizer holding the parsed _last_cube
+        # Workers stopped by cancel(), kept alive until their queued
+        # finished signal arrives, so sender() can tell them apart.
+        self._retired: list = []
         self._colors = {"p": "#ff0000", "n": "#0000ff"}
         self._build_ui()
         self._update_buttons()
+        # The host never closes plugin windows on exit, so done() may not
+        # run: stop the worker thread and remove the temporary cubes when
+        # the application quits.
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.shutdown)
 
     # -- UI ----------------------------------------------------------------
 
@@ -241,7 +269,8 @@ class OrbitalPanel(QWidget):
         if self._orbitals is None or self._basis_error is not None:
             return False
         from . import mo_basis
-        from .mo_engine import BasisSetEngine
+
+        BasisSetEngine = _mo_engine().BasisSetEngine
 
         data = self._orbitals
         try:
@@ -280,7 +309,7 @@ class OrbitalPanel(QWidget):
 
     def save_selected(self):
         row = self.selected_orbital()
-        if row is None:
+        if row is None or not self._prepare_engine():
             return
         method = (self._orbitals or {}).get("method", "tblite").replace("-", "")
         default = f"{method}_MO{self._labels[row]}.cube"
@@ -297,7 +326,7 @@ class OrbitalPanel(QWidget):
         if cached and os.path.exists(cached):
             self._finish(cached, action, save_path, row)
             return
-        from .mo_engine import CalcWorker
+        CalcWorker = _mo_engine().CalcWorker
 
         if self._cube_dir is None:
             self._cube_dir = tempfile.mkdtemp(prefix="tblite_mo_")
@@ -321,7 +350,7 @@ class OrbitalPanel(QWidget):
         self._update_buttons()
 
     def _on_progress(self, pct: int):
-        if self._pending is not None and self.sender() in (None, self._worker):
+        if self._pending is not None and self.sender() is self._worker:
             label = self._labels[self._pending[3]]
             self.lbl_status.setText(f"Evaluating orbital {label}… {pct}%")
 
@@ -329,6 +358,9 @@ class OrbitalPanel(QWidget):
         # A cancelled worker still reports (queued) after cancel(); by then
         # a new one may be running, which must not be taken for finished.
         sender = self.sender()
+        if sender in self._retired:
+            self._retired.remove(sender)
+            return
         if sender is not None and sender is not self._worker:
             return
         worker, self._worker = self._worker, None
@@ -377,25 +409,60 @@ class OrbitalPanel(QWidget):
         except ImportError as exc:
             self.lbl_status.setText(f"Orbital plots need pyvista: {exc}")
             return False
-        vis = CubeVisualizer(types.SimpleNamespace(plotter=plotter))
-        if not vis.load_file(cube):
-            self.lbl_status.setText("Could not read the cube file.")
-            return False
+        vis = self._vis
+        if vis is None or vis.plotter is not plotter or cube != self._last_cube:
+            # Parse a cube once: isovalue / colour / opacity changes only
+            # re-contour the grid already in memory.
+            vis = CubeVisualizer(types.SimpleNamespace(plotter=plotter))
+            if not vis.load_file(cube):
+                self.lbl_status.setText("Could not read the cube file.")
+                return False
+            self._vis = vis
         vis.show_iso(
             self.spin_iso.value(), color_p=self._colors["p"], color_n=self._colors["n"],
             opacity=self.spin_opacity.value(), name_prefix=ACTOR_PREFIX,
         )
         return True
 
+    def _surfaces_present(self) -> bool:
+        """False once the host's redraw (plotter.clear()) removed the lobes.
+
+        The 3D view is rebuilt from scratch on edits, File > New, applied
+        optimisation coordinates and every vibration animation frame.
+        """
+        actors = getattr(self._plotter(), "actors", None)
+        if actors is None:
+            return True  # cannot tell; assume they are still there
+        names = (f"{ACTOR_PREFIX}_p", f"{ACTOR_PREFIX}_n")
+        try:
+            return any(name in actors for name in names)
+        except TypeError:
+            return True
+
+    def _forget_surfaces(self):
+        self._last_cube = None
+        self._vis = None
+        self._update_buttons()
+
     def _redraw(self):
-        if self._last_cube and os.path.exists(self._last_cube):
-            self._draw(self._last_cube)
+        if not (self._last_cube and os.path.exists(self._last_cube)):
+            return
+        if not self._surfaces_present():
+            # Do not bring an orbital back over a view that has moved on
+            # (possibly to another molecule).
+            self._forget_surfaces()
+            self.lbl_status.setText(
+                "The 3D view was redrawn, which removed the orbital. "
+                "Press Show to draw it again.")
+            return
+        self._draw(self._last_cube)
 
     def hide_surfaces(self):
         """Remove the orbital isosurfaces from the 3D view."""
         if self._last_cube is None:
             return
         self._last_cube = None
+        self._vis = None
         plotter = self._plotter()
         if plotter is not None:
             try:
@@ -415,6 +482,7 @@ class OrbitalPanel(QWidget):
         if worker is not None:
             worker.cancel()
             worker.wait()
+            self._retired.append(worker)
 
     def _remove_cube_dir(self):
         if self._cube_dir:
@@ -422,7 +490,16 @@ class OrbitalPanel(QWidget):
             self._cube_dir = None
 
     def shutdown(self):
-        """Dialog closing: stop work, remove surfaces and temporary cubes."""
-        self.cancel()
-        self.hide_surfaces()
+        """Dialog closing or app quitting: stop work, remove surfaces and cubes."""
+        try:
+            self.cancel()
+            self.hide_surfaces()
+        except RuntimeError:  # widget already deleted at application exit
+            logger.debug("Orbital panel shutdown after deletion", exc_info=True)
         self._remove_cube_dir()
+        app = QApplication.instance()
+        if app is not None:
+            try:
+                app.aboutToQuit.disconnect(self.shutdown)
+            except (RuntimeError, TypeError):
+                pass
