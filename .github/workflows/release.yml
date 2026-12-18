@@ -41,7 +41,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          pip install pytest rdkit "PySide6-Essentials<6.12" numpy tblite ase
+          pip install pytest rdkit "PySide6-Essentials<6.12" numpy tblite ase pyvista
           python -m pytest tests/ -q
 
       - name: Create and push tag
