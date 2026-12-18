@@ -8,6 +8,18 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.4.1 — 2026-12-18
+
+- The dialog puts the settings in a left column and the results on the
+  right. Before, on a 1080p screen, the settings took most of the
+  height: the summary rows overlapped and the optimisation and IR plots
+  were too small to read. The settings column scrolls when it does not
+  fit.
+- Scrolling the settings column no longer changes the spin box or combo
+  box under the mouse; a field takes the wheel only after you click it.
+- Long summary values wrap instead of being cut off; the full text is
+  also in the tooltip.
+
 ## 0.4.0 — 2026-12-18
 
 - New: Save results… writes a run to disk. tblite runs inside MoleditPy
