@@ -33,6 +33,12 @@ jobs:
       - name: Install dependencies
         run: pip install pytest rdkit "PySide6-Essentials<6.12" numpy tblite ase pyvista
 
+      # PySCF reads the exported Molden file back as an independent check
+      # of its conventions (tests/test_export.py); one job is enough.
+      - name: Install PySCF (Python 3.12 only)
+        if: matrix.python-version == '3.12'
+        run: pip install pyscf
+
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
