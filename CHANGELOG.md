@@ -8,6 +8,10 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.5.2 — 2026-12-20
+
+- Sync canonical `mo_engine.py` across the MoleditPy analyzer plugins: optimize `CubeWriter.write` bulk float formatting (~3–3.5× faster `.cube` file output, 100% byte-identical) and add shared-basis multi-orbital evaluation (`evaluate_mos_on_grid` / `BatchCalcWorker`).
+
 ## 0.5.1 — 2026-12-18
 
 - Save results is now a menu with two items: **Results file (.pmetbl)…**
