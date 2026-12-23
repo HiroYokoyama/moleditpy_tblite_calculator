@@ -260,3 +260,20 @@ def test_closed_shell_orbitals_have_no_spin_labels():
     result = core.run_singlepoint(NUMBERS, POSITIONS)
     assert result["orbital_spins"] is None
     assert len(result["orbital_energies_ev"]) == len(result["orbital_occupations"])
+
+
+def test_ion_optimization_converges_in_an_electric_field():
+    pytest.importorskip("ase")
+    from tblite_calculator import geometry
+
+    h = 0.6
+    positions = [[0, 0, 0], [h, h, h], [h, -h, -h], [-h, h, -h], [-h, -h, h]]
+    settings = dict(method="GFN2-xTB", charge=1, multiplicity=1,
+                    electric_field=(0.0, 0.0, 0.01))
+    r = geometry.run_optimization([7, 1, 1, 1, 1], positions, settings,
+                                  fmax=0.02, max_steps=100)
+    assert r["converged"] and r["max_force_ev_per_angstrom"] < 0.02
+    raw = core.run_singlepoint([7, 1, 1, 1, 1], r["positions"], **settings)
+    # tblite's gradient holds charge * field, which never vanishes.
+    net = np.sum(raw["forces_ev_per_angstrom"], axis=0)
+    assert net[2] == pytest.approx(0.01 * core.HARTREE_BOHR_TO_EV_ANGSTROM, rel=0.02)

@@ -58,6 +58,7 @@ def _mo_engine():
 
 #: Name prefix of the isosurface actors in the 3D view.
 ACTOR_PREFIX = "tblite_mo"
+POSITION_TOLERANCE = 1e-3  # A: the orbital belongs to the computed geometry
 SUFFIX = {None: "", "alpha": " α", "beta": " β"}
 
 
@@ -402,6 +403,22 @@ class OrbitalPanel(QWidget):
 
     # -- 3D view ---------------------------------------------------------------
 
+    def _editor_problem(self) -> str | None:
+        """Why the orbital does not belong to what the 3D view shows, or None."""
+        mol = getattr(self.context, "current_mol", None)
+        if mol is None or [a.GetAtomicNum() for a in mol.GetAtoms()] != self._orbitals["numbers"]:
+            return ("The editor holds a different molecule now, so the orbital is "
+                    "not drawn over it. Run the calculation again.")
+        try:
+            current = np.asarray(mol.GetConformer().GetPositions(), dtype=float)
+        except (RuntimeError, ValueError):
+            return "The editor molecule has no 3D coordinates."
+        run = np.asarray(self._orbitals["positions_angstrom"], dtype=float)
+        if np.abs(current - run).max() > POSITION_TOLERANCE:
+            return ("The structure in the editor has moved since the calculation, "
+                    "so the orbital is not drawn over it. Run it again.")
+        return None
+
     def _plotter(self):
         try:
             return getattr(self.context, "plotter", None)
@@ -412,6 +429,10 @@ class OrbitalPanel(QWidget):
         plotter = self._plotter()
         if plotter is None:
             self.lbl_status.setText("No 3D view to draw the orbital in.")
+            return False
+        problem = self._editor_problem()
+        if problem is not None:
+            self.lbl_status.setText(problem)
             return False
         try:
             from .vis import CubeVisualizer

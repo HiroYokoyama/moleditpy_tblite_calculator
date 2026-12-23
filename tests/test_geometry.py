@@ -149,6 +149,24 @@ def test_nearly_linear_molecule_keeps_all_bending_modes(bend):
     assert min(r["frequencies_cm1"]) > 100
 
 
+def test_long_linear_molecule_keeps_a_soft_bend():
+    # Diacetylene with a leftover bend of about 0.02 angstrom off the axis.
+    x = np.array([-2.95, -1.89, -0.69, 0.69, 1.89, 2.95])
+    masses = np.array([1.0, 12.0, 12.0, 12.0, 12.0, 1.0])
+    straight = np.column_stack([x, np.zeros(6), np.zeros(6)])
+    basis = geometry._translation_rotation_basis(straight, masses)
+    internal = np.linalg.svd(basis, full_matrices=True)[0][:, basis.shape[1]:]
+    hmw = internal @ np.diag(np.linspace(0.05, 5.0, 13)) @ internal.T
+    sqm = np.repeat(np.sqrt(masses), 3)
+    hessian = hmw * np.outer(sqm, sqm)
+    exact = geometry.harmonic_frequencies(hessian, straight, masses)
+    bent = straight.copy()
+    bent[:, 1] = 0.006 * x ** 2
+    r = geometry.harmonic_frequencies(hessian, bent, masses)
+    assert len(r["frequencies_cm1"]) == 13 and r["n_imaginary"] == 0
+    assert r["zpe_kcal_mol"] == pytest.approx(exact["zpe_kcal_mol"], rel=0.01)
+
+
 def test_bent_molecule_has_three_n_minus_six_modes():
     assert geometry._is_linear([[0, 0, 0], [1.16, 0.0, 0], [-1.16, 0.003, 0]])
     assert not geometry._is_linear([[0, 0, 0], [1.16, 0.3, 0], [-1.16, 0.3, 0]])
@@ -157,3 +175,42 @@ def test_bent_molecule_has_three_n_minus_six_modes():
     assert geometry._translation_rotation_basis(np.array(bent), masses).shape[1] == 6
     r = geometry.harmonic_frequencies(np.eye(9), bent, masses)
     assert len(r["frequencies_cm1"]) == 3
+
+
+def _in_field(charge, field):
+    """The fake backend with total charge ``charge`` pushed by ``field`` (a.u.)."""
+    class Pushed(fake_tblite.FakeCalculator):
+        def singlepoint(self):
+            data = super().singlepoint()._data
+            q = data["charges"] + charge / len(self.numbers)
+            data["energy"] -= float((q[:, None] * self.positions_bohr).sum(axis=0) @ field)
+            data["gradient"] = data["gradient"] - np.outer(q, field)
+            return fake_tblite.FakeResult(data)
+
+    return Pushed
+
+
+@pytest.mark.parametrize("charge", [1, -1])
+def test_ion_in_an_electric_field_converges(monkeypatch, charge):
+    field = np.array([0.0, 0.0, 0.003])
+    monkeypatch.setattr(core, "_make_calculator",
+                        lambda n, p, **s: _in_field(charge, field)(
+                            n, core._recentre_on_com(n, p), **s))
+    settings = dict(SETTINGS, charge=charge, electric_field=tuple(field))
+    r = geometry.run_optimization(*H2O, settings, fmax=0.01)
+    assert r["converged"] and r["max_force_ev_per_angstrom"] < 0.01
+
+    # The corrected force is the gradient of the reported energy.
+    atoms = geometry._atoms(*H2O, geometry.TbliteASE(**settings))
+    forces, pos = atoms.get_forces(), atoms.get_positions()
+    step = np.zeros((3, 3))
+    step[0, 2] = 1e-3
+    energies = []
+    for sign in (1, -1):
+        atoms.set_positions(pos + sign * step)
+        energies.append(atoms.get_potential_energy())
+    assert forces[0, 2] == pytest.approx(-(energies[0] - energies[1]) / 2e-3, abs=1e-3)
+    # A single point still reports the full force on the ion.
+    raw = core.run_singlepoint(*H2O, **settings)["forces_ev_per_angstrom"]
+    assert np.sum(raw, axis=0)[2] == pytest.approx(
+        charge * 0.003 * core.HARTREE_BOHR_TO_EV_ANGSTROM, rel=1e-6)

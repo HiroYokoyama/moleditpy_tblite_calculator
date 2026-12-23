@@ -57,6 +57,8 @@ class TbliteASE(Calculator):
         res = core._make_calculator(numbers, positions_bohr, **self.settings).singlepoint()
         energy = float(res.get("energy")) * core.HARTREE_TO_EV
         gradient = np.asarray(res.get("gradient"), dtype=float).reshape(-1, 3)
+        if _pushed_by_field(self.settings):
+            gradient = core.remove_net_force(gradient, numbers)
         self.results = {
             "energy": energy,
             "free_energy": energy,
@@ -66,6 +68,10 @@ class TbliteASE(Calculator):
             "dipole": np.asarray(res.get("dipole"), dtype=float).reshape(3)
             / core.BOHR_PER_ANGSTROM,
         }
+
+
+def _pushed_by_field(settings: dict) -> bool:
+    return bool(settings.get("charge")) and settings.get("electric_field") is not None
 
 
 def _settings(settings: dict) -> dict:
@@ -92,6 +98,12 @@ def _full_result(numbers, positions, settings: dict, mode: str) -> dict:
     result = core.run_singlepoint(numbers, np.asarray(positions).tolist(), **settings)
     result["mode"] = mode
     result["positions"] = np.asarray(positions, dtype=float).tolist()
+    if _pushed_by_field(settings):
+        forces = core.remove_net_force(result["forces_ev_per_angstrom"], numbers)
+        result["forces_ev_per_angstrom"] = forces.tolist()
+        result["max_force_ev_per_angstrom"] = _fmax(forces)
+        result["rms_force_ev_per_angstrom"] = float(
+            np.sqrt((forces ** 2).sum(axis=1).mean()))
     return result
 
 
@@ -166,9 +178,10 @@ def _numerical_hessian(atoms, delta, should_stop=None) -> np.ndarray:
 
 # An atom farther than this from the molecular axis makes the molecule
 # non-linear.  An absolute distance, not a ratio of singular values: an
-# optimizer leaves a linear molecule bent by a few thousandths of an
-# angstrom, and such a molecule must still get 3N-5 modes.
-LINEAR_TOLERANCE_ANGSTROM = 0.01
+# optimizer leaves a linear molecule slightly bent (a soft one such as
+# diacetylene by about 0.02 angstrom at a force of 0.01 eV/angstrom), and
+# such a molecule must still get 3N-5 modes.
+LINEAR_TOLERANCE_ANGSTROM = 0.05
 
 
 def _is_linear(positions, tol=LINEAR_TOLERANCE_ANGSTROM) -> bool:

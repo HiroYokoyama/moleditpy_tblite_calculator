@@ -201,6 +201,18 @@ class Plotter:
         pass
 
 
+def _editor_molecule(numbers, positions):
+    from rdkit import Chem
+
+    rw = Chem.RWMol()
+    conf = Chem.Conformer(len(numbers))
+    for i, (z, xyz) in enumerate(zip(numbers, positions)):
+        rw.AddAtom(Chem.Atom(int(z)))
+        conf.SetAtomPosition(i, [float(v) for v in xyz])
+    rw.AddConformer(conf)
+    return rw.GetMol()
+
+
 def _shown_panel(points=30):
     """An OrbitalPanel showing water's HOMO in a recording plotter."""
     pytest.importorskip("pyvista")
@@ -210,10 +222,12 @@ def _shown_panel(points=30):
 
     app = QApplication.instance() or QApplication([])
 
+    numbers, positions = MOLECULES["water"]
+
     class Context:
         plotter = Plotter()
+        current_mol = _editor_molecule(numbers, positions)
 
-    numbers, positions = MOLECULES["water"]
     panel = OrbitalPanel(Context())
     panel.set_result(core.run_singlepoint(numbers, positions))
     panel.spin_points.setValue(points)

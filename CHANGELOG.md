@@ -8,6 +8,41 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.5.3 — 2026-12-23
+
+### Wrong results
+
+- A project, XYZ or input file saved while a vibration was playing contained
+  the displaced geometry (by up to the amplitude, 0.3 A by default). Play and
+  Save GIF now draw a copy. Save again any file written during Play.
+- Opening a `.pmetbl` file, or the molecule of a loaded run, changed only the 3D structure: the 2D
+  drawing and the file name of the open project stayed, so the next save
+  wrote both structures into that project. It now opens as a new document,
+  after the usual question about unsaved changes. Check projects saved right
+  after loading a run of another molecule.
+- Load results took an isomer with the same element order (o- and m-xylene)
+  for the saved molecule and could put the coordinates on the wrong bonds.
+- A long linear molecule that was slightly bent (diacetylene) lost a bending
+  mode, which made the ZPE too low. Atoms up to 0.05 A off the axis (was
+  0.01) now count as linear. Repeat frequencies of linear molecules that
+  list 3N-6 instead of 3N-5 modes.
+- The report of a vertical IP/EA run named the method, electric field and
+  spin polarisation set in the dialog, although IPEA1-xTB ran without them.
+  The numbers were right.
+- Show orbital drew the orbital of the last run over another or an edited
+  molecule. It is refused now. Cube files were right.
+
+### Fixed
+
+- Molecules loaded from XYZ without chemistry checks (any d- or f-block metal)
+  can be calculated; Run stopped with "Failed to read molecule". Such a file
+  gives no charge or spin, so Run shows the values and asks first.
+- Optimization of an ion in an electric field converges. The field pushed
+  the whole ion, so the forces never vanished. Optimization and frequency
+  runs now leave that net force out; a single point still reports it.
+- Loading results while a mode was playing put the old geometry back.
+- Logs asks before it replaces existing `.csv` and `.molden` files.
+
 ## 0.5.2 — 2026-12-20
 
 - Sync canonical `mo_engine.py` across the MoleditPy analyzer plugins: optimize `CubeWriter.write` bulk float formatting (~3–3.5× faster `.cube` file output, 100% byte-identical) and add shared-basis multi-orbital evaluation (`evaluate_mos_on_grid` / `BatchCalcWorker`).

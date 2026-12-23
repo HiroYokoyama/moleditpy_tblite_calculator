@@ -267,8 +267,13 @@ def molecule_from_doc(doc: dict):
 
     block = doc.get("molblock")
     if block:
-        mol = Chem.MolFromMolBlock(block, removeHs=False, sanitize=True)
+        # A molecule from an unchecked XYZ must come back unchecked, or RDKit
+        # adds hydrogens to its distance-based single bonds.
+        unchecked = bool((doc.get("settings") or {}).get("unchecked_xyz"))
+        mol = Chem.MolFromMolBlock(block, removeHs=False, sanitize=not unchecked)
         if mol is not None:
+            if unchecked:
+                mol.SetIntProp("_xyz_skip_checks", 1)
             return mol
     symbols = doc.get("symbols") or []
     positions = doc["result"].get("positions") or doc.get("positions_angstrom")
@@ -288,7 +293,27 @@ def molecule_from_doc(doc: dict):
         rdDetermineBonds.DetermineConnectivity(mol)
     except (ValueError, RuntimeError):
         pass  # atoms only
+    mol.SetIntProp("_xyz_skip_checks", 1)  # distance bonds, as from an XYZ file
     return mol
+
+
+def same_bonds(mol, doc: dict) -> bool:
+    """False when ``mol`` joins other atom pairs than the saved molecule.
+
+    True as well when the file holds no bonds to compare with.
+    """
+    if not doc.get("molblock"):
+        return True
+    from rdkit import Chem
+
+    saved = Chem.MolFromMolBlock(doc["molblock"], removeHs=False, sanitize=False)
+    if saved is None:
+        return True
+
+    def pairs(m):
+        return {frozenset((b.GetBeginAtomIdx(), b.GetEndAtomIdx())) for b in m.GetBonds()}
+
+    return pairs(mol) == pairs(saved)
 
 
 # --- all files at once --------------------------------------------------
@@ -296,7 +321,8 @@ def molecule_from_doc(doc: dict):
 def write_results(base_path: str, result: dict, *, symbols, positions,
                   summary_text: str, settings=None, plugin_version="",
                   tblite_version="", molden: bool = True,
-                  molblock: str = "", parts=("pmetbl", "logs")) -> list[str]:
+                  molblock: str = "", parts=("pmetbl", "logs"),
+                  confirm=None) -> list[str]:
     """Write the run's files under ``base_path``; return the paths written.
 
     ``parts`` picks what: "pmetbl" is <base>.pmetbl, the run as JSON that
@@ -304,12 +330,13 @@ def write_results(base_path: str, result: dict, *, symbols, positions,
     (report), <base>_orbitals.csv and <base>.molden.
 
     ``molden=False`` skips the Molden file (no orbitals, or a basis that
-    failed the overlap check).
+    failed the overlap check).  ``confirm(paths)`` is asked before files
+    other than ``base_path`` itself are replaced; nothing is written when it
+    returns False.
     """
     root, ext = os.path.splitext(base_path)
     if ext.lower() not in (".txt", ".molden", ".csv", RESULT_EXTENSION):
         root = base_path
-    written = []
     report = text_report(result, symbols=symbols, positions=positions,
                          summary_text=summary_text, settings=settings,
                          plugin_version=plugin_version, tblite_version=tblite_version)
@@ -325,6 +352,13 @@ def write_results(base_path: str, result: dict, *, symbols, positions,
         outputs.append((root + "_orbitals.csv", orbitals_csv(result)))
     if "logs" in parts and molden and result.get("orbitals") is not None:
         outputs.append((root + ".molden", molden_text(result, symbols)))
+    # The save dialog has only asked about the path chosen in it.
+    chosen = os.path.normcase(os.path.abspath(base_path))
+    existing = [path for path, _ in outputs if os.path.exists(path)
+                and os.path.normcase(os.path.abspath(path)) != chosen]
+    if existing and confirm is not None and not confirm(existing):
+        return []
+    written = []
     for path, text in outputs:
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
