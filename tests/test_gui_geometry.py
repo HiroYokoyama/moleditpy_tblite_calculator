@@ -234,3 +234,94 @@ def test_worker_rejects_unknown_mode(app):
     w.failed.connect(failures.append)
     w.run()
     assert failures and "Unknown mode" in failures[0]
+
+
+def _nickel_carbonyl():
+    """Ni-C-O as MoleditPy loads it from an XYZ file: no RDKit chemistry."""
+    rw = Chem.RWMol()
+    conf = Chem.Conformer(3)
+    for i, (symbol, x) in enumerate((("Ni", 0.0), ("C", 1.7), ("O", 2.85))):
+        rw.AddAtom(Chem.Atom(symbol))
+        conf.SetAtomPosition(i, (x, 0.0, 0.0))
+    rw.AddConformer(conf)
+    rw.AddBond(0, 1, Chem.BondType.SINGLE)
+    rw.AddBond(1, 2, Chem.BondType.SINGLE)
+    mol = rw.GetMol()
+    mol.SetIntProp("_xyz_skip_checks", 1)
+    return mol
+
+
+def _answer(monkeypatch, button):
+    asked = []
+    monkeypatch.setattr(gui_mod.QMessageBox, "question",
+                        staticmethod(lambda *a, **k: asked.append(a[2]) or button))
+    return asked
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_metal_complex_from_xyz_asks_for_the_charge(app, boxes, fake, monkeypatch, cached):
+    mol = _nickel_carbonyl()
+    if cached:  # a host action may have filled in hydrogens on the CO carbon
+        mol.UpdatePropertyCache(strict=False)
+    dialog = TbliteCalculatorDialog(FakeContext(mol))
+    asked = _answer(monkeypatch, gui_mod.QMessageBox.StandardButton.No)
+    dialog._on_run()
+    assert dialog._worker is None and not fake
+    assert "charge +0 and multiplicity 1" in asked[0]
+
+    asked = _answer(monkeypatch, gui_mod.QMessageBox.StandardButton.Yes)
+    _run(app, dialog)
+    assert len(asked) == 1 and not boxes
+    assert (fake[0]["charge"], fake[0]["multiplicity"]) == (0, 1)
+
+    # The saved molecule comes back without invented hydrogens.
+    from tblite_calculator import export
+
+    loaded = export.molecule_from_doc({
+        "molblock": dialog._final_molblock(), "settings": dialog._settings,
+        "result": dialog._result})
+    assert loaded.GetNumBonds() == 2 and core.is_unchecked_xyz(loaded)
+    dialog.done(0)
+
+
+def test_charge_set_by_hand_is_not_asked_for(app, boxes, fake, monkeypatch):
+    dialog = TbliteCalculatorDialog(FakeContext(_nickel_carbonyl()))
+    asked = _answer(monkeypatch, gui_mod.QMessageBox.StandardButton.No)
+    dialog.chk_auto_charge.setChecked(False)
+    dialog.spin_charge.setValue(2)
+    _run(app, dialog)
+    assert not asked and not boxes and fake[0]["charge"] == 2
+    dialog.done(0)
+
+
+def test_ip_ea_report_names_the_method_that_ran(app, boxes, fake):
+    dialog = TbliteCalculatorDialog(FakeContext(_water()))
+    dialog.chk_efield.setChecked(True)
+    dialog.chk_spinpol.setChecked(True)
+    _set_mode(dialog, "ip_ea")
+    _run(app, dialog)
+    assert not boxes and {c["method"] for c in fake} == {"IPEA1-xTB"}
+    assert dialog._settings["method"] == "IPEA1-xTB"
+    assert dialog._settings["electric_field"] is None
+    assert dialog._settings["spin_polarization"] is None
+    dialog.done(0)
+
+
+def test_orbital_is_not_drawn_over_another_structure(app):
+    from tblite_calculator.orbitals import OrbitalPanel
+
+    ctx = FakeContext(_water())
+    ctx.plotter = object()
+    panel = OrbitalPanel(ctx)
+    panel._orbitals = {
+        "numbers": [8, 1, 1],
+        "positions_angstrom": ctx.current_mol.GetConformer().GetPositions().tolist()}
+    assert panel._editor_problem() is None
+    ctx.current_mol.GetConformer().SetAtomPosition(1, (3.0, 0.0, 0.0))
+    assert not panel._draw("unused.cube") and "has moved" in panel.lbl_status.text()
+    ctx.current_mol = _nickel_carbonyl()
+    assert not panel._draw("unused.cube")
+    assert "different molecule" in panel.lbl_status.text()
+    ctx.current_mol = None
+    assert "different molecule" in panel._editor_problem()
+    panel.shutdown()

@@ -107,6 +107,30 @@ def _recentre_on_com(numbers, positions):
     return np.asarray(positions, dtype=float) - com / masses.sum()
 
 
+def remove_net_force(forces, numbers):
+    """Forces of an ion in an electric field with its centre of mass held.
+
+    The field pushes the whole ion with charge * field, so the raw forces
+    never vanish. The energy is computed about the centre of mass
+    (:func:`_recentre_on_com`), and its gradient is exactly the raw one with
+    the net force taken out in proportion to the masses.
+    """
+    f = np.asarray(forces, dtype=float)
+    masses = np.array([_ATOMIC_MASSES.get(int(z), float(z)) for z in numbers])
+    return f - np.outer(masses / masses.sum(), f.sum(axis=0))
+
+
+def is_unchecked_xyz(mol) -> bool:
+    """True for a molecule MoleditPy loaded from XYZ without RDKit chemistry.
+
+    MoleditPy does this for d- and f-block metals and on request. Bonds come
+    from distances, there are no formal charges, and RDKit has not worked out
+    the hydrogen counts: asking for them raises an error. Every atom,
+    hydrogens included, came from the file, so no hydrogen is missing.
+    """
+    return bool(mol.HasProp("_xyz_skip_checks"))
+
+
 def derive_charge_and_multiplicity(mol) -> tuple[int, int]:
     """Read total charge and spin multiplicity off an RDKit molecule.
 
@@ -126,9 +150,9 @@ def derive_charge_and_multiplicity(mol) -> tuple[int, int]:
     # Implicit hydrogens carry electrons too: count them, or the parity
     # reconciliation below misfires on molecules without explicit Hs
     # (a methyl radical would come out as a singlet).
-    n_electrons = sum(
-        atom.GetAtomicNum() + atom.GetTotalNumHs() for atom in mol.GetAtoms()
-    ) - charge
+    n_electrons = sum(atom.GetAtomicNum() for atom in mol.GetAtoms()) - charge
+    if not is_unchecked_xyz(mol):
+        n_electrons += sum(atom.GetTotalNumHs() for atom in mol.GetAtoms())
     if (n_electrons - unpaired) % 2 != 0:
         unpaired = unpaired + 1 if unpaired == 0 else unpaired - 1
 

@@ -70,7 +70,10 @@ def run_plugin(context):
 
 
 def open_results_file(context, path):
-    """Open a .pmetbl file: its molecule into the editor, its run in the dialog."""
+    """Open a .pmetbl file: its molecule into the editor, its run in the dialog.
+
+    False when the user kept the open document (unsaved changes, Cancel).
+    """
     from . import export
 
     mw = context.get_main_window()
@@ -80,7 +83,8 @@ def open_results_file(context, path):
         QMessageBox.warning(mw, PLUGIN_NAME, f"Could not open {path}:\n{exc}")
         return True  # ours, but broken: no other loader should try it
     dialog = context.get_window("main_panel")
-    if not dialog:
+    is_new = not dialog
+    if is_new:
         dialog = TbliteCalculatorDialog(context, parent=mw)
         context.register_window("main_panel", dialog)
     elif dialog._worker is not None and dialog._worker.isRunning():
@@ -89,8 +93,11 @@ def open_results_file(context, path):
         return True
     dialog.show()
     dialog.raise_()
-    dialog._show_loaded(doc, os.path.basename(path), open_molecule=True)
-    return True
+    if dialog._show_loaded(doc, os.path.basename(path), open_molecule=True):
+        return True
+    if is_new:
+        dialog.done(0)
+    return False
 
 
 def _drop(context, path):
@@ -98,7 +105,8 @@ def _drop(context, path):
 
     if not str(path).lower().endswith(RESULT_EXTENSION):
         return False
-    return open_results_file(context, path)
+    open_results_file(context, path)
+    return True  # ours, also when the user cancelled
 
 
 def initialize(context):
