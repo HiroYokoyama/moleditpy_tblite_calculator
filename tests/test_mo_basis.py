@@ -153,3 +153,16 @@ def test_orbital_rows_map_table_rows_to_spin_channel_and_index():
     closed = orbital_rows({"orbital_energies_ev": [-1.0, 1.0],
                            "orbital_occupations": [2.0, 0.0]})
     assert [(r[0], r[3], r[4]) for r in closed] == [("1", "HOMO", (0, 0)), ("2", "LUMO", (0, 1))]
+
+
+def test_cube_values_with_three_digit_exponents_stay_apart(tmp_path):
+    """Regression: a negative value below 1e-99 filled its whole column."""
+    from tblite_calculator.mo_engine import CubeWriter
+
+    values = [0.5, -1.67619e-132, -3.37552e-128, 2.0e-100, -9.9e-99, -0.25, -1e-300]
+    path = tmp_path / "mo.cube"
+    CubeWriter.write(str(path), [], np.empty((0, 3)), np.zeros(3), np.eye(3),
+                     np.array(values).reshape(1, 1, 7))
+    read = [float(v) for line in path.read_text(encoding="utf-8").splitlines()[6:]
+            for v in line.split()]
+    assert read == [0.5, 0.0, 0.0, 0.0, -9.9e-99, -0.25, 0.0]

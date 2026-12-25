@@ -445,7 +445,12 @@ class OrbitalPanel(QWidget):
             # re-contour the grid already in memory.
             vis = CubeVisualizer(types.SimpleNamespace(plotter=plotter))
             if not vis.load_file(cube):
-                self.lbl_status.setText("Could not read the cube file.")
+                # The orbital shown before must not pass for this one, and the
+                # next Show has to calculate the cube again.
+                self.hide_surfaces()
+                self._cubes = {k: c for k, c in self._cubes.items() if c != cube}
+                self.lbl_status.setText(
+                    "Could not read the cube file. Press Show to calculate it again.")
                 return False
             self._vis = vis
         vis.show_iso(

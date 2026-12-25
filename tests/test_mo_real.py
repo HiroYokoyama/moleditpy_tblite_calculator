@@ -274,6 +274,34 @@ def test_settings_changes_recontour_without_rereading_the_cube(monkeypatch):
     panel.shutdown()
 
 
+def test_unreadable_cube_clears_the_view_and_is_calculated_again():
+    """Regression: the orbital shown before stayed, and the broken cube was
+    taken from the cache at every Show."""
+    panel, plotter, app = _shown_panel()
+    cube = panel._last_cube
+    panel.hide_surfaces()
+    with open(cube, encoding="utf-8") as handle:
+        good = handle.read()
+    panel.show_selected()
+    assert plotter.actors
+    panel._last_cube = "another orbital"  # what is on screen is not this one
+    with open(cube, "w", encoding="utf-8") as handle:
+        handle.write(good.rstrip() + "-1.00000E-100\n")
+
+    panel.show_selected()
+    assert plotter.actors == {}
+    assert "Could not read" in panel.lbl_status.text()
+    assert not panel.btn_hide.isEnabled()
+
+    panel.show_selected()
+    assert panel._worker is not None
+    panel._worker.wait(60000)
+    app.processEvents()
+    assert plotter.actors
+    assert "Showing orbital" in panel.lbl_status.text()
+    panel.shutdown()
+
+
 def test_host_redraw_is_not_undone_by_a_settings_change():
     """Regression: plotter.clear() (an edit, File > New, a vibration frame)
     removed the lobes, and the next isovalue change brought them back."""
