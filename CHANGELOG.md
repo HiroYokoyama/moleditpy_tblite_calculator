@@ -8,6 +8,17 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.5.4 — 2026-12-25
+
+### Fixed
+
+- Orbital cubes (0.5.3 and earlier): values below 1e-99, found far from the
+  atoms of a large molecule, ran into the next column, so the cube could not
+  be read, and the orbital shown before stayed in the view. Such values are
+  now written as 0. A cube that cannot be read clears the view and is
+  calculated again at the next Show. Save again any cube file that another
+  program refuses.
+
 ## 0.5.3 — 2026-12-23
 
 ### Wrong results
