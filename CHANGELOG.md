@@ -8,6 +8,12 @@ Bugs that produced wrong results without any visible error are marked
 of them looked plausible on screen, so files and figures made with an affected
 version are worth checking.
 
+## 0.5.5 — 2026-12-26
+
+### Fixed
+
+- The tooltip of **Load results…** named a `.json` file; the file is `.pmetbl`.
+
 ## 0.5.4 — 2026-12-25
 
 ### Fixed
