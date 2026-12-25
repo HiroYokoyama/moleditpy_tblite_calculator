@@ -327,7 +327,7 @@ class TbliteCalculatorDialog(QDialog):
         btn_row.addWidget(self.btn_save)
         self.btn_load = QPushButton("Load results…")
         self.btn_load.setToolTip(
-            "Show a run saved with Save results (its .json file) again.")
+            "Show a run saved with Save results (its .pmetbl file) again.")
         self.btn_load.clicked.connect(self.load_results)
         btn_row.addWidget(self.btn_load)
         btn_row.addStretch()
@@ -797,7 +797,7 @@ class TbliteCalculatorDialog(QDialog):
         self.lbl_status.setText(f"Saved {os.path.basename(path)}.")
 
     def load_results(self):
-        """Show a run saved with Save results (its JSON file)."""
+        """Show a run saved with Save results (its .pmetbl file)."""
         from . import export
 
         if self._worker is not None and self._worker.isRunning():
